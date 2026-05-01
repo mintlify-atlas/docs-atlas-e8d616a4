@@ -1,81 +1,119 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "Get Next.js Boilerplate running locally in 5 minutes"
+description: "Clone Next.js Boilerplate, install dependencies, add Clerk API keys, and start the dev server with a local PGlite database — no Docker or database setup needed."
+icon: "rocket"
 ---
 
-## Get started in three steps
+Next.js Boilerplate is designed to get you productive immediately. The local database runs on PGlite — a lightweight PostgreSQL implementation that spins up automatically inside the process, with no Docker or external database server required. Authentication with Clerk is the only external service you need to configure before your first run. You can see a fully working version of the boilerplate at [demo.nextjs-boilerplate.com](https://demo.nextjs-boilerplate.com).
 
-Get your documentation site running locally and make your first customization.
+<Note>
+  **Requirements:** Node.js 22+ and npm. No other global tools are required to run the project locally.
+</Note>
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Clone the repository">
+    Clone the boilerplate with a shallow history to keep the download fast, then move into the project directory.
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```shell
+    git clone --depth=1 https://github.com/ixartz/Next-js-Boilerplate.git my-project-name
+    cd my-project-name
+    ```
 
-### Step 2: Deploy your changes
+    <Tip>
+      Replace `my-project-name` with your own project name. This becomes the local directory name only — it does not affect the `name` field in `package.json`.
+    </Tip>
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Install dependencies">
+    Install all project dependencies. All dependencies are updated monthly, so you always start from a recent baseline.
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    <CodeGroup>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```shell npm
+    npm install
+    ```
 
-### Step 3: Go live
+    ```shell yarn
+    yarn install
+    ```
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```shell pnpm
+    pnpm install
+    ```
+
+    </CodeGroup>
+  </Step>
+
+  <Step title="Configure authentication">
+    The boilerplate uses [Clerk](https://clerk.com) for authentication. Create a free Clerk account and a new application in the Clerk Dashboard, then copy your API keys.
+
+    Create a file named `.env.local` in the project root (this file is gitignored and will not be committed):
+
+    ```shell .env.local
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=your_clerk_publishable_key
+    CLERK_SECRET_KEY=your_clerk_secret_key
+    ```
+
+    Replace both values with the actual keys from your Clerk Dashboard. Your `.env.local` overrides the values in `.env` and is never tracked by Git.
+
+    <Warning>
+      Do not put secret keys in `.env` directly. That file is committed to version control. Always use `.env.local` for any file ending in `.local` — Git ignores all `.local` files by default.
+    </Warning>
+  </Step>
+
+  <Step title="Review the local database setup">
+    The project is pre-configured to use PGlite, a local in-process PostgreSQL database. No Docker, no external database server, and no additional configuration are required to run locally.
+
+    The default `DATABASE_URL` in `.env` points to the local PGlite server:
+
+    ```shell .env
+    DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    ```
+
+    When you run `npm run dev`, the PGlite server starts automatically alongside the Next.js dev server, and database migrations are applied on first launch.
+
+    <Note>
+      To reset the database to a clean state, delete the `local.db` folder in the project root. It will be recreated automatically on the next `npm run dev`.
+    </Note>
+  </Step>
+
+  <Step title="Start the development server">
+    Start the local development server with live reload. This command concurrently starts the PGlite database server and the Next.js dev server.
+
+    ```shell
+    npm run dev
+    ```
+
+    Open [http://localhost:3000](http://localhost:3000) in your browser. You should see the boilerplate landing page with working sign-up and sign-in flows.
+
+    <Tip>
+      Error monitoring in development is handled by Sentry Spotlight. You can inspect captured events at [http://localhost:8969](http://localhost:8969) without sending any data to Sentry Cloud.
+    </Tip>
+  </Step>
+</Steps>
+
+## What's running
+
+After `npm run dev` starts successfully, you have:
+
+- A Next.js 16 app at [http://localhost:3000](http://localhost:3000)
+- Clerk authentication (sign up, sign in, sign out, profile management)
+- A local PostgreSQL database via PGlite with migrations already applied
+- Sentry Spotlight for local error monitoring at [http://localhost:8969](http://localhost:8969)
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Project structure" icon="folder-tree" href="/project-structure">
+    Learn how the codebase is organized before you start customizing
+  </Card>
+  <Card title="Authentication" icon="lock" href="/features/authentication">
+    Explore Clerk's social login, MFA, passkeys, and user management
+  </Card>
+  <Card title="Database" icon="database" href="/features/database">
+    Switch to a production Postgres database with Neon
+  </Card>
+  <Card title="Internationalization" icon="globe" href="/features/internationalization">
+    Add multi-language support with next-intl and Crowdin
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

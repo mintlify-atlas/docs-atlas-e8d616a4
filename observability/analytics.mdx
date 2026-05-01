@@ -1,0 +1,59 @@
+---
+title: 'Product analytics with PostHog in Next.js Boilerplate'
+description: 'Configure PostHog analytics in Next.js Boilerplate to track user events, record sessions, and use feature flags with two environment variables.'
+---
+
+The boilerplate integrates [PostHog](https://posthog.com) for product analytics. PostHog is an open-source platform that combines event tracking, session recording, and feature flags into a single tool, so you can understand how users interact with your application without stitching together multiple services. Configuration requires only two environment variables — a project API key and a host URL — and PostHog begins capturing page views and events automatically once those are present.
+
+## What PostHog provides
+
+PostHog covers three core use cases out of the box once it is configured:
+
+- **Event tracking** — pageviews, clicks, and custom events you fire from application code.
+- **Session recording** — full playback of user sessions, including mouse movement, clicks, and network requests, so you can reproduce exactly what a user experienced.
+- **Feature flags** — remotely toggle features on or off per user, cohort, or percentage rollout without redeploying.
+
+## Environment variables
+
+PostHog is enabled when both of the following variables are present. If either is absent, PostHog is not initialised and no data is collected.
+
+```bash .env.production
+NEXT_PUBLIC_POSTHOG_KEY=phc_your_project_api_key
+NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
+```
+
+These variables are defined and validated in `src/libs/Env.ts`:
+
+```typescript src/libs/Env.ts (excerpt)
+NEXT_PUBLIC_POSTHOG_KEY: z.string().optional(),
+NEXT_PUBLIC_POSTHOG_HOST: z.string().optional(),
+```
+
+Both are optional at the type level, which means the application starts without them. PostHog is only activated when they are provided at runtime.
+
+<Note>
+  The `NEXT_PUBLIC_` prefix means these values are embedded in the client bundle at build time. Do not use them to store secrets. The PostHog project API key is safe to expose publicly — it is designed to be used in browser environments.
+</Note>
+
+## Setup
+
+<Steps>
+  <Step title="Create a PostHog account">
+    Sign up at [posthog.com](https://posthog.com) and create a new project. PostHog offers a generous free tier and can be self-hosted if you prefer to keep data on your own infrastructure.
+  </Step>
+  <Step title="Find your project API key and host">
+    In the PostHog dashboard, go to **Project Settings**. Copy the **Project API Key** (it starts with `phc_`) and the **Host** URL shown on that page. The host differs depending on the PostHog region you selected when creating the project (e.g., `https://us.i.posthog.com` or `https://eu.i.posthog.com`).
+  </Step>
+  <Step title="Add the environment variables">
+    Paste both values into your `.env.production` file or your hosting provider's environment variable dashboard:
+
+    ```bash .env.production
+    NEXT_PUBLIC_POSTHOG_KEY=phc_your_project_api_key
+    NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+  Use your self-hosted PostHog instance URL as `NEXT_PUBLIC_POSTHOG_HOST` if you are running PostHog on your own infrastructure. The configuration works identically — only the host URL changes.
+</Tip>

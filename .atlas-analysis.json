@@ -1,0 +1,102 @@
+{
+  "projectType": "frontend",
+  "projectName": "Next.js Boilerplate",
+  "projectDescription": "A production-ready Next.js 16 starter with App Router, TypeScript, Tailwind CSS 4, authentication (Clerk), DrizzleORM, i18n, testing, and a comprehensive developer toolchain.",
+  "theme": "palm",
+  "primaryColor": "#0c0c14",
+  "lightColor": "#249cec",
+  "darkColor": "#6dbef4",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "project-structure"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/authentication",
+              "features/database",
+              "features/internationalization",
+              "features/forms-validation"
+            ]
+          },
+          {
+            "group": "Observability",
+            "pages": [
+              "observability/error-monitoring",
+              "observability/logging",
+              "observability/analytics",
+              "observability/monitoring"
+            ]
+          },
+          {
+            "group": "Security & Quality",
+            "pages": [
+              "quality/security",
+              "quality/testing",
+              "quality/storybook",
+              "quality/code-quality"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/environment-variables",
+              "deployment/production-build",
+              "deployment/customization"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Next.js 16 with App Router and TypeScript",
+    "Tailwind CSS 4 for styling",
+    "Clerk authentication with social login, MFA, and passkeys",
+    "DrizzleORM with PostgreSQL, SQLite, and MySQL support",
+    "Local development with PGlite (no Docker required)",
+    "Multi-language (i18n) support with next-intl and Crowdin",
+    "Sentry error monitoring with Spotlight for local dev",
+    "LogTape logging with Better Stack integration",
+    "Arcjet security, bot detection, and WAF protection",
+    "Vitest unit tests and Playwright E2E tests",
+    "Storybook for UI component development",
+    "PostHog analytics",
+    "Checkly monitoring as code",
+    "Oxlint + Oxfmt linting and formatting",
+    "Lefthook Git hooks and Commitlint",
+    "Type-safe environment variables with T3 Env",
+    "Semantic Release with conventional commits",
+    "SEO metadata, sitemaps, and robots.txt"
+  ],
+  "publicApiSurface": [
+    "AppConfig — app name, i18n locales, locale prefix",
+    "Env — type-safe environment variable access via T3 Env",
+    "counterSchema — Drizzle ORM table schema for counter example",
+    "BaseTemplate — root layout template component",
+    "src/libs/Arcjet.ts — central Arcjet security client",
+    "src/libs/DB.ts — Drizzle database connection",
+    "src/libs/Logger.ts — LogTape logger instance",
+    "src/libs/I18nRouting.ts — next-intl routing configuration",
+    "src/proxy.ts — middleware proxy with Arcjet rules",
+    "npm run dev — start development server with local database",
+    "npm run build — production build with database migrations",
+    "npm run test — run Vitest unit tests",
+    "npm run test:e2e — run Playwright E2E tests",
+    "npm run db:generate — generate Drizzle ORM migrations",
+    "npm run db:migrate — apply database migrations",
+    "npm run db:studio — open Drizzle Studio",
+    "npm run storybook — start Storybook on port 6006",
+    "npm run lint — run Oxlint linter",
+    "npm run commit — interactive Commitizen commit CLI"
+  ]
+}

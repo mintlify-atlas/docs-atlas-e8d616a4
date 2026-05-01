@@ -1,0 +1,123 @@
+---
+title: "Arcjet security, WAF, and bot protection in Next.js"
+description: "Configure Arcjet Shield WAF and bot detection to block SQL injection, XSS, scrapers, and AI crawlers while keeping search engines and uptime monitors allowed."
+---
+
+The boilerplate integrates [Arcjet](https://launch.arcjet.com/Q6eLbRE) — a security-as-code platform — to protect your application at the middleware layer before any request reaches your route handlers. Two features are enabled by default: the Arcjet Shield WAF, which blocks common web attacks, and bot detection, which distinguishes legitimate bots (search engines, uptime monitors) from malicious ones (scrapers, AI crawlers). Because security rules live in TypeScript source files alongside your application code, they're versioned, reviewed, and deployed exactly like any other change.
+
+## How it works
+
+Arcjet is initialised once in `src/libs/Arcjet.ts` with the Shield WAF rule applied globally. Additional rules — such as bot detection — are composed onto that base instance inside `src/proxy.ts` (the Next.js middleware entry point). Every incoming request passes through Arcjet before Clerk authentication or i18n routing runs. If Arcjet denies a request, a `403 Forbidden` response is returned immediately and no further processing occurs.
+
+## Setup
+
+<Steps>
+  <Step title="Create a free Arcjet account">
+    Visit [launch.arcjet.com](https://launch.arcjet.com/Q6eLbRE) and sign up for a free account. Create a new site in the Arcjet dashboard to receive your API key.
+  </Step>
+  <Step title="Add your API key">
+    Add the `ARCJET_KEY` environment variable to your `.env.local` file:
+
+    ```bash .env.local
+    ARCJET_KEY=ajkey_your_key_here
+    ```
+
+    <Warning>
+      Never commit your `ARCJET_KEY` to version control. Add it to `.env.local`, which is already listed in `.gitignore`.
+    </Warning>
+  </Step>
+  <Step title="Verify protection is active">
+    When `ARCJET_KEY` is set, Arcjet runs in `LIVE` mode and blocks matching requests. When the variable is absent (for example, in a fresh clone without any `.env.local`), the Arcjet check is skipped entirely so the app still starts without credentials.
+  </Step>
+</Steps>
+
+## Arcjet Shield WAF
+
+The base Arcjet client is defined in `src/libs/Arcjet.ts`:
+
+```typescript src/libs/Arcjet.ts
+import arcjet, { shield } from '@arcjet/next';
+
+// Create a base Arcjet instance which can be imported and extended in each route.
+export default arcjet({
+  // Get your site key from https://launch.arcjet.com/Q6eLbRE
+  // Use `process.env` instead of Env to reduce bundle size in middleware
+  key: process.env.ARCJET_KEY ?? '',
+  // Identify the user by their IP address
+  characteristics: ['ip.src'],
+  rules: [
+    // Protect against common attacks with Arcjet Shield
+    shield({
+      mode: 'LIVE', // will block requests. Use "DRY_RUN" to log only
+    }),
+    // Other rules are added in different routes
+  ],
+});
+```
+
+The `shield` rule analyses each request for patterns associated with OWASP Top 10 vulnerabilities, including SQL injection attempts, cross-site scripting (XSS) payloads, path traversal, and HTTP header injection. Requests that trigger the WAF in `LIVE` mode are blocked with a 403 response. During initial integration you can switch to `"DRY_RUN"` mode to log detections without blocking, giving you visibility into false positives before going live.
+
+<Tip>
+  You can import the base `arcjet` instance from `@/libs/Arcjet` in any route handler and extend it with additional rules such as rate limiting or email validation using `.withRule(...)`.
+</Tip>
+
+## Bot detection
+
+Bot detection is composed onto the base instance inside the middleware proxy:
+
+```typescript src/proxy.ts
+import { detectBot } from '@arcjet/next';
+import arcjet from '@/libs/Arcjet';
+
+// Improve security with Arcjet
+const aj = arcjet.withRule(
+  detectBot({
+    mode: 'LIVE',
+    // Block all bots except the following
+    allow: [
+      // See https://docs.arcjet.com/bot-protection/identifying-bots
+      'CATEGORY:SEARCH_ENGINE', // Allow search engines
+      'CATEGORY:PREVIEW',       // Allow preview links to show OG images
+      'CATEGORY:MONITOR',       // Allow uptime monitoring services
+    ],
+  }),
+);
+
+export default async function proxy(request: NextRequest, event: NextFetchEvent) {
+  // Verify the request with Arcjet
+  if (process.env.ARCJET_KEY) {
+    const decision = await aj.protect(request);
+
+    if (decision.isDenied()) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+  }
+  // ...
+}
+```
+
+The `allow` list uses Arcjet's category system to permit specific bot types while blocking everything else. The three categories enabled by default are:
+
+| Category | Examples |
+|---|---|
+| `CATEGORY:SEARCH_ENGINE` | Googlebot, Bingbot, DuckDuckBot |
+| `CATEGORY:PREVIEW` | Slack link unfurlers, Twitter cards |
+| `CATEGORY:MONITOR` | Uptime Robot, Better Uptime, Pingdom |
+
+All other automated clients — including generic scrapers, AI training crawlers, and vulnerability scanners — are blocked. You can find the full list of identifiable bot categories in the [Arcjet bot documentation](https://docs.arcjet.com/bot-protection/identifying-bots).
+
+<Note>
+  Bot detection runs on every request matched by the middleware `config.matcher`. Static files, Next.js internals (`/_next`), and files with extensions (e.g. `favicon.ico`) are excluded from the matcher and bypass Arcjet entirely.
+</Note>
+
+## DRY_RUN mode for testing
+
+To audit what Arcjet would block without actually rejecting requests, set the mode on any rule to `"DRY_RUN"`:
+
+```typescript
+shield({
+  mode: 'DRY_RUN', // Logs detections, does not block
+}),
+```
+
+Decisions are recorded in your Arcjet dashboard so you can review traffic patterns and tune your rules before switching back to `LIVE`.

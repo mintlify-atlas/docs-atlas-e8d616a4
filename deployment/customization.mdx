@@ -1,0 +1,236 @@
+---
+title: "Customizing Next.js Boilerplate for your own project"
+description: "Replace favicons, set the app name and locales, modify the base theme, and change the database schema. Includes bundle analyzer and Drizzle Studio tips."
+---
+
+Next.js Boilerplate is designed to be customized. The recommended starting point is to search the entire project for `FIXME:` comments — each one marks a location that you should update for your own project. The sections below cover the most important customization points in detail, from swapping favicons to modifying the database schema.
+
+## Key files to customize
+
+<AccordionGroup>
+  <Accordion title="Favicons and app icons" icon="image">
+    Replace the following files in the `public/` directory with your own assets:
+
+    | File | Usage |
+    |------|-------|
+    | `public/favicon.ico` | Browser tab icon |
+    | `public/favicon-16x16.png` | 16×16 favicon |
+    | `public/favicon-32x32.png` | 32×32 favicon |
+    | `public/apple-touch-icon.png` | iOS home screen icon |
+
+    Keep the same file names so that the existing `<head>` metadata references continue to work without any code changes.
+  </Accordion>
+
+  <Accordion title="App name and i18n locales" icon="globe">
+    Open `src/utils/AppConfig.ts` to update the application name and supported locales:
+
+    ```typescript src/utils/AppConfig.ts
+    import { enUS, frFR } from '@clerk/localizations';
+    import type { LocalizationResource } from '@clerk/shared/types';
+    import type { LocalePrefixMode } from 'next-intl/routing';
+
+    /** Locale prefix strategy for next-intl routing. */
+    const localePrefix: LocalePrefixMode = 'as-needed';
+
+    // FIXME: Update this configuration file based on your project information
+    export const AppConfig = {
+      name: 'Nextjs Starter',
+      i18n: {
+        locales: ['en', 'fr'],
+        defaultLocale: 'en',
+        localePrefix,
+      },
+    };
+
+    const supportedLocales: Record<string, LocalizationResource> = {
+      en: enUS,
+      fr: frFR,
+    };
+
+    export const ClerkLocalizations = {
+      defaultLocale: enUS,
+      supportedLocales,
+    };
+    ```
+
+    - Change `name` to your application's name. It appears in the site header and footer via `AppConfig.name`.
+    - Update the `locales` array to include only the languages you support.
+    - Change `defaultLocale` to your primary language.
+    - Add corresponding entries to `supportedLocales` for each Clerk localization you include.
+
+    <Note>
+      The `localePrefix: 'as-needed'` strategy omits the locale prefix from URLs for the default locale (e.g. `/about` instead of `/en/about`), but includes it for non-default locales (e.g. `/fr/about`).
+    </Note>
+  </Accordion>
+
+  <Accordion title="Base theme template" icon="palette">
+    The default layout for all public pages is defined in `src/templates/BaseTemplate.tsx`:
+
+    ```typescript src/templates/BaseTemplate.tsx
+    import { useTranslations } from 'next-intl';
+    import { AppConfig } from '@/utils/AppConfig';
+
+    export const BaseTemplate = (props: {
+      leftNav: React.ReactNode;
+      rightNav?: React.ReactNode;
+      children: React.ReactNode;
+    }) => {
+      const t = useTranslations('BaseTemplate');
+
+      return (
+        <div className="w-full px-1 text-gray-700 antialiased">
+          <div className="mx-auto max-w-3xl">
+            <header className="border-b border-gray-300">
+              <div className="pt-16 pb-8">
+                <h1 className="text-3xl font-bold text-gray-900">{AppConfig.name}</h1>
+                <h2 className="text-xl">{t('description')}</h2>
+              </div>
+
+              <div className="flex justify-between">
+                <nav aria-label={t('main_navigation_label')}>
+                  <ul className="flex flex-wrap gap-x-5 text-xl">{props.leftNav}</ul>
+                </nav>
+
+                <nav>
+                  <ul className="flex flex-wrap gap-x-5 text-xl">{props.rightNav}</ul>
+                </nav>
+              </div>
+            </header>
+
+            <main>{props.children}</main>
+
+            <footer className="border-t border-gray-300 py-8 text-center text-sm">
+              {t.rich('footer_text', {
+                year: new Date().getFullYear(),
+                name: AppConfig.name,
+                author: () => (
+                  <a
+                    href="https://nextjs-boilerplate.com"
+                    className="text-blue-700 hover:border-b-2 hover:border-blue-700"
+                  >
+                    Next.js Boilerplate
+                  </a>
+                ),
+              })}
+            </footer>
+          </div>
+        </div>
+      );
+    };
+    ```
+
+    The template accepts `leftNav`, an optional `rightNav`, and `children`. It reads `AppConfig.name` for the site title and uses `next-intl` translations for the description, navigation label, and footer text. Modify the Tailwind classes and HTML structure here to change the global layout.
+  </Accordion>
+
+  <Accordion title="Next.js configuration" icon="settings">
+    `next.config.ts` wires together several optional integrations:
+
+    ```typescript next.config.ts
+    import './src/libs/Env';
+    import withBundleAnalyzer from '@next/bundle-analyzer';
+    import { withSentryConfig } from '@sentry/nextjs';
+    import type { NextConfig } from 'next';
+    import createNextIntlPlugin from 'next-intl/plugin';
+
+    const baseConfig: NextConfig = {
+      devIndicators: {
+        position: 'bottom-right',
+      },
+      poweredByHeader: false,
+      reactStrictMode: true,
+      reactCompiler: process.env.NODE_ENV === 'production',
+      logging: {
+        browserToTerminal: process.env.BROWSER_TO_TERMINAL_DISABLED !== 'true',
+      },
+      outputFileTracingIncludes: {
+        '/': ['./migrations/**/*'],
+      },
+    };
+
+    let configWithPlugins = createNextIntlPlugin('./src/libs/I18n.ts')(baseConfig);
+
+    if (process.env.ANALYZE === 'true') {
+      configWithPlugins = withBundleAnalyzer()(configWithPlugins);
+    }
+
+    if (!process.env.NEXT_PUBLIC_SENTRY_DISABLED) {
+      configWithPlugins = withSentryConfig(configWithPlugins, { ... });
+    }
+
+    export default configWithPlugins;
+    ```
+
+    Key settings:
+    - `reactStrictMode: true` — enables React strict mode in all environments.
+    - `reactCompiler` — enabled only in production to keep development fast.
+    - `outputFileTracingIncludes` — includes the `migrations/` directory in the build output so database migrations work in standalone deployments.
+    - Sentry is enabled unless the `NEXT_PUBLIC_SENTRY_DISABLED` environment variable is set.
+    - Bundle analysis is activated when `ANALYZE=true`.
+  </Accordion>
+</AccordionGroup>
+
+## Changing the database schema
+
+The database schema is defined in `src/models/Schema.ts` using DrizzleORM. After updating the schema, you need to generate and apply a migration.
+
+<Steps>
+  <Step title="Update the schema file">
+    Open `src/models/Schema.ts` and make your changes — add tables, columns, indexes, or relations as needed using the DrizzleORM API.
+  </Step>
+
+  <Step title="Generate a migration">
+    Run the following command to generate a new migration file in the `migrations/` directory:
+
+    ```bash
+    npm run db:generate
+    ```
+
+    Drizzle Kit compares your current schema against the last applied migration and writes a SQL file describing the difference.
+  </Step>
+
+  <Step title="Apply the migration">
+    With your database running, apply the generated migration:
+
+    ```bash
+    npm run db:migrate
+    ```
+
+    This runs `dotenv -c -- drizzle-kit migrate`, which loads environment variables (including `DATABASE_URL`) and executes all pending migrations. You do not need to restart the Next.js development server after running migrations.
+  </Step>
+</Steps>
+
+<Note>
+  In production, migrations run automatically as part of `npm run build` (via `run-s db:migrate build:next`). You do not need to run `db:migrate` separately before deploying.
+</Note>
+
+## Developer tools
+
+### Bundle analyzer
+
+The bundle analyzer shows the size of every JavaScript module in your production build. Use it to identify large dependencies and opportunities to reduce bundle size.
+
+```bash
+npm run build-stats
+```
+
+This runs `cross-env ANALYZE=true npm run build`, which triggers the `@next/bundle-analyzer` plugin and automatically opens a browser window with the interactive bundle visualization after the build completes.
+
+### Drizzle Studio
+
+Drizzle Studio is a visual database browser included with DrizzleORM. Use it to inspect table contents, run queries, and explore your schema during development.
+
+```bash
+npm run db:studio
+```
+
+Once running, open [https://local.drizzle.studio](https://local.drizzle.studio) in your browser to access the interface.
+
+### VSCode integration
+
+The repository ships with VSCode configuration in `.vscode/`:
+
+- **`extensions.json`** — recommended extensions including the OXC linter, Tailwind CSS IntelliSense, Vitest, and Playwright. Install them via the **Extensions: Show Recommended Extensions** command.
+- **`settings.json`** — workspace settings for seamless linting and formatting on save.
+- **Debug configurations** — pre-configured launch profiles for debugging both the Next.js server (backend) and browser (frontend).
+
+To run a project-wide TypeScript type check from VSCode, press `Cmd+Shift+B` (Mac) or `Ctrl+Shift+B` (Windows/Linux) to trigger the build task.

@@ -1,0 +1,194 @@
+---
+title: "Building and deploying Next.js Boilerplate to production"
+description: "Run npm run build to migrate and compile, then deploy to Vercel, Netlify, or any Node.js host. Covers local build testing and all required production env vars."
+---
+
+Before deploying Next.js Boilerplate, you need a production PostgreSQL database and the required environment variables in place. During the build, `drizzle-kit migrate` runs automatically to apply any pending schema migrations — you do not need to run migrations separately. This page walks you through setting up your database, building the application, and deploying to your hosting platform of choice.
+
+## Prerequisites
+
+Make sure you have:
+
+- A production PostgreSQL database and its connection string (see [Environment variables](/deployment/environment-variables) for `DATABASE_URL`)
+- Your Clerk API keys (`CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`)
+- Node.js 22 or later
+
+<Tip>
+  [Neon](https://get.neon.com/BMFYNtx) provides a free-tier PostgreSQL database that is tested and compatible with Next.js Boilerplate. It works well with serverless and edge deployments.
+</Tip>
+
+## Production build
+
+### Build for production
+
+The `build` script runs pending database migrations with Drizzle Kit, then compiles the Next.js application:
+
+```bash
+npm run build
+```
+
+This command runs `db:migrate` followed by `next build`. The migration step requires `DATABASE_URL` to be set in your environment. On success, the compiled output is written to `.next/`.
+
+<Warning>
+  If `DATABASE_URL` is missing or incorrect, the migration step will time out after 60 seconds with the error: *"because it took more than 60 seconds"*. Set the variable before running the build.
+</Warning>
+
+### Start the production server
+
+After a successful build, start the production server locally to verify the result:
+
+```bash
+npm run start
+```
+
+This runs `next start` and serves the compiled application at `http://localhost:3000`.
+
+### Test the build locally without a remote database
+
+To build and test a production bundle locally without connecting to a remote database, use the `build-local` command:
+
+```bash
+npm run build-local
+```
+
+This command:
+
+1. Starts a temporary in-memory Postgres server (PGlite)
+2. Runs database migrations against the in-memory database
+3. Builds the Next.js application for production
+4. Shuts down the temporary database when the build completes
+
+After the build finishes, run `npm run start` to serve it at `http://localhost:3000`.
+
+<Note>
+  `build-local` uses an in-memory database that does not persist between runs. It is intended only for testing the production build locally, not for production deployments.
+</Note>
+
+## Deploying to a hosting platform
+
+<Steps>
+  <Step title="Set up a production database">
+    Create a PostgreSQL database with a provider of your choice. [Neon](https://get.neon.com/BMFYNtx) offers a free tier that is compatible with Next.js Boilerplate. Copy the connection string — you will need it in the next step.
+  </Step>
+
+  <Step title="Configure environment variables">
+    Add the following variables to your hosting provider's environment variable settings. Store secret values there rather than committing them to `.env.production`.
+
+    ```bash
+    # Required
+    DATABASE_URL=postgresql://user:password@host/dbname
+    CLERK_SECRET_KEY=sk_live_...
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_...
+
+    # Recommended for SEO
+    NEXT_PUBLIC_APP_URL=https://yourdomain.com
+
+    # Production logging level
+    NEXT_PUBLIC_LOGGING_LEVEL=info
+    ```
+
+    See [Environment variables](/deployment/environment-variables) for the full list.
+  </Step>
+
+  <Step title="Deploy">
+    Push your code or connect your repository to your hosting platform. The platform will run `npm run build`, which migrates your database and compiles the Next.js application.
+  </Step>
+</Steps>
+
+## Hosting platforms
+
+<Tabs>
+  <Tab title="Vercel">
+    Vercel is the recommended platform for Next.js applications and supports all features of the App Router out of the box.
+
+    <Steps>
+      <Step title="Import your repository">
+        Go to [vercel.com/new](https://vercel.com/new) and import your GitHub, GitLab, or Bitbucket repository. Vercel detects Next.js automatically and sets the build command to `npm run build`.
+      </Step>
+
+      <Step title="Add environment variables">
+        In the **Environment Variables** section of the import flow, add `DATABASE_URL`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, and any other variables your application needs.
+      </Step>
+
+      <Step title="Deploy">
+        Click **Deploy**. Vercel runs `npm run build`, which migrates the database and builds the application. Subsequent pushes to your default branch trigger automatic redeployments.
+      </Step>
+    </Steps>
+
+    <Tip>
+      For Sentry source map uploads on Vercel, add `SENTRY_AUTH_TOKEN` as an environment variable in your Vercel project settings.
+    </Tip>
+  </Tab>
+
+  <Tab title="Netlify">
+    Netlify supports Next.js via the `@netlify/plugin-nextjs` adapter, which is included automatically when Netlify detects a Next.js project.
+
+    <Steps>
+      <Step title="Connect your repository">
+        In the Netlify dashboard, click **Add new site** > **Import an existing project** and connect your repository.
+      </Step>
+
+      <Step title="Set the build command">
+        Set the **Build command** to `npm run build` and the **Publish directory** to `.next`. Netlify usually detects these automatically for Next.js projects.
+      </Step>
+
+      <Step title="Add environment variables">
+        Go to **Site configuration** > **Environment variables** and add `DATABASE_URL`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, and any other required variables.
+      </Step>
+
+      <Step title="Deploy">
+        Trigger a deploy from the Netlify dashboard or push to your connected branch. The build runs `npm run build`, including the database migration step.
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="Other platforms">
+    Any platform that runs Node.js 22+ and supports custom build commands can host Next.js Boilerplate.
+
+    <Steps>
+      <Step title="Set the build command">
+        Configure your platform to run:
+
+        ```bash
+        npm run build
+        ```
+      </Step>
+
+      <Step title="Set the start command">
+        Configure your platform to start the server with:
+
+        ```bash
+        npm run start
+        ```
+      </Step>
+
+      <Step title="Add environment variables">
+        Add all required environment variables through your platform's secrets or environment configuration. At minimum you need `DATABASE_URL`, `CLERK_SECRET_KEY`, and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`.
+      </Step>
+
+      <Step title="Expose port 3000">
+        Next.js listens on port `3000` by default. Configure your platform to forward traffic to that port, or override it with the `PORT` environment variable.
+      </Step>
+    </Steps>
+
+    <Note>
+      The `outputFileTracingIncludes` setting in `next.config.ts` ensures that migration files under `./migrations/` are bundled with the server output, so `db:migrate` works correctly in environments that use `next build --standalone`.
+    </Note>
+  </Tab>
+</Tabs>
+
+## How migrations work during the build
+
+The `build` script is defined in `package.json` as:
+
+```json package.json
+"build": "run-s db:migrate build:next"
+```
+
+`run-s` (from `npm-run-all`) runs the two scripts sequentially: first `db:migrate`, then `build:next`. The migration command is:
+
+```json package.json
+"db:migrate": "dotenv -c -- drizzle-kit migrate"
+```
+
+This loads environment variables from the appropriate `.env` file for the current `NODE_ENV`, then runs Drizzle Kit's migrate command against `DATABASE_URL`. All pending migrations in the `migrations/` directory are applied before the Next.js build begins.

@@ -1,0 +1,188 @@
+---
+title: "Next.js Boilerplate directory layout and conventions"
+description: "A tour of every top-level directory and key source folder in Next.js Boilerplate, including the App Router route groups for auth and marketing pages."
+icon: "folder-tree"
+---
+
+Next.js Boilerplate follows a deliberate layout that separates concerns cleanly: application code lives under `src/`, tests are co-located or under `tests/`, and configuration files sit at the project root. Understanding this structure makes it straightforward to find anything, add features, and keep the codebase maintainable as it grows.
+
+## Top-level layout
+
+```shell
+.
+├── README.md                       # README file
+├── .github                         # GitHub folder
+│   ├── actions                     # Reusable actions
+│   └── workflows                   # GitHub Actions workflows
+├── .storybook                      # Storybook folder
+├── .vscode                         # VSCode configuration
+├── migrations                      # Database migrations
+├── public                          # Public assets folder
+├── src
+│   ├── app                         # Next JS App (App Router)
+│   ├── components                  # React components
+│   ├── libs                        # 3rd party libraries configuration
+│   ├── locales                     # Locales folder (i18n messages)
+│   ├── models                      # Database models
+│   ├── styles                      # Styles folder
+│   ├── templates                   # Templates folder
+│   ├── types                       # Type definitions
+│   ├── utils                       # Utilities folder
+│   └── validations                 # Validation schemas
+├── tests
+│   ├── e2e                         # E2E tests, also includes Monitoring as Code
+│   └── integration                 # Integration tests
+├── drizzle.config.ts               # Drizzle ORM configuration
+├── next.config.ts                  # Next JS configuration
+├── oxlint.config.ts                # Oxlint configuration (replaces ESLint)
+├── lefthook.yml                    # Git hooks configuration (replaces Husky)
+├── package.json                    # NPM dependencies and scripts
+├── playwright.config.ts            # Playwright configuration
+├── tsconfig.json                   # TypeScript configuration
+└── vitest.config.ts                # Vitest configuration
+```
+
+## App Router structure (`src/app/`)
+
+The `src/app/` directory uses the Next.js App Router. All user-facing pages are nested under `src/app/[locale]/`, which enables i18n routing via `next-intl`. Two route groups divide the app into authenticated and public areas.
+
+```shell
+src/app/
+├── [locale]/
+│   ├── (auth)/                     # Authenticated route group
+│   │   ├── (center)/               # Centered layout (sign-in, sign-up)
+│   │   │   ├── sign-in/
+│   │   │   └── sign-up/
+│   │   ├── dashboard/              # Protected dashboard pages
+│   │   │   └── user-profile/
+│   │   └── layout.tsx              # Auth layout (Clerk protection)
+│   ├── (marketing)/                # Public marketing route group
+│   │   ├── about/
+│   │   ├── counter/
+│   │   ├── portfolio/
+│   │   ├── layout.tsx
+│   │   └── page.tsx                # Landing page
+│   ├── api/                        # API routes
+│   └── layout.tsx                  # Root locale layout
+├── global-error.tsx                # Global error boundary
+├── robots.ts                       # robots.txt generation
+└── sitemap.ts                      # sitemap.xml generation
+```
+
+Route groups use parentheses in their names (e.g., `(auth)`, `(marketing)`) and do not appear in the URL path. They exist solely to group related pages under a shared layout.
+
+<Note>
+  The `[locale]` segment is handled by `next-intl`. For the default locale (`en`), the prefix is omitted from the URL thanks to the `as-needed` locale prefix strategy configured in `src/utils/AppConfig.ts`.
+</Note>
+
+## Key source directories
+
+<AccordionGroup>
+  <Accordion title="src/app — Next.js App Router pages and API routes" icon="layout-grid">
+    Contains all pages, layouts, route handlers, and special files (`robots.ts`, `sitemap.ts`, `global-error.tsx`). Pages are organized into two route groups under `[locale]/`:
+
+    - **`(auth)/`** — routes that require an authenticated Clerk session. The layout at `(auth)/layout.tsx` enforces authentication.
+    - **`(marketing)/`** — public routes (landing page, about, portfolio). No authentication is required.
+
+    Unit tests for page components are co-located alongside the source files as `*.test.tsx`.
+  </Accordion>
+
+  <Accordion title="src/components — shared React components" icon="puzzle-piece">
+    Reusable UI components used across multiple pages. Components in this directory are presentational building blocks such as `LocaleSwitcher`, `DemoBanner`, and form controls. Each component may have a co-located Storybook story (`*.stories.tsx`) and unit test (`*.test.tsx`).
+  </Accordion>
+
+  <Accordion title="src/libs — third-party library configuration" icon="wrench">
+    Configuration and initialization modules for external services. Examples include `Env.ts` (T3 Env schema for type-safe environment variables), `I18n.ts` (next-intl plugin config), and `Arcjet.ts` (Arcjet security client). This keeps third-party wiring isolated from business logic.
+  </Accordion>
+
+  <Accordion title="src/models — database schema" icon="database">
+    Contains `Schema.ts`, which defines the DrizzleORM table schema for PostgreSQL. Modify this file to change the database structure, then run `npm run db:generate` to create a migration and `npm run db:migrate` to apply it.
+  </Accordion>
+
+  <Accordion title="src/templates — page layout templates" icon="file-code">
+    Higher-level layout components that compose the page shell around content. `BaseTemplate.tsx` provides the default site layout (header, main content area, footer). Customize this file to change the overall visual structure of the boilerplate. Storybook stories and unit tests live alongside each template.
+  </Accordion>
+
+  <Accordion title="src/utils — configuration and utilities" icon="tool">
+    Shared constants and helpers. `AppConfig.ts` is the central configuration file for the application name and i18n settings:
+
+    ```typescript src/utils/AppConfig.ts
+    export const AppConfig = {
+      name: 'Nextjs Starter',
+      i18n: {
+        locales: ['en', 'fr'],
+        defaultLocale: 'en',
+        localePrefix,
+      },
+    };
+    ```
+
+    Search the codebase for `FIXME:` to find all recommended customization points.
+  </Accordion>
+
+  <Accordion title="src/validations — Zod validation schemas" icon="shield-check">
+    Zod schemas for validating form inputs and API request bodies. Schemas are imported by both React Hook Form resolvers on the client and API route handlers on the server, ensuring the same validation rules apply everywhere. `CounterValidation.ts` is the example schema provided with the boilerplate.
+  </Accordion>
+
+  <Accordion title="src/locales — i18n translation files" icon="globe">
+    JSON message files for each supported locale. The boilerplate ships with `en.json` and `fr.json`. As a developer, you only need to maintain the English (`en`) messages — other languages can be managed and machine-translated via [Crowdin](https://l.crowdin.com/next-js). The `npm run check:i18n` command validates that all translation keys are present across locales.
+  </Accordion>
+
+  <Accordion title="src/types — TypeScript type definitions" icon="code">
+    Shared TypeScript types and augmentations. `I18n.ts` extends the `next-intl` type definitions with the project's message keys, enabling full autocompletion and type checking for translation keys throughout the codebase.
+  </Accordion>
+
+  <Accordion title="src/styles — global styles" icon="paintbrush">
+    Global CSS entrypoint, including the Tailwind CSS v4 import and any custom base styles. Tailwind utility classes are used directly in component files; this directory is for styles that cannot be expressed as utilities.
+  </Accordion>
+
+  <Accordion title="tests/ — integration and E2E tests" icon="flask">
+    Tests that span multiple modules or require a running browser. Integration tests use the `.spec.ts` extension; end-to-end tests (including Checkly monitoring checks) use `.e2e.ts`. Run them with `npm run test:e2e` via Playwright.
+
+    Unit tests (`*.test.ts` / `*.test.tsx`) are **not** in this folder — they live next to the source files they test.
+  </Accordion>
+</AccordionGroup>
+
+## Root configuration files
+
+| File | Purpose |
+| --- | --- |
+| `next.config.ts` | Next.js configuration. Initializes next-intl, Sentry, and the bundle analyzer plugins. |
+| `drizzle.config.ts` | DrizzleORM configuration. Points to `src/models/Schema.ts` and the `migrations/` output directory. |
+| `oxlint.config.ts` | Oxlint configuration with Ultracite preset for JavaScript, React, and Next.js rules. |
+| `tsconfig.json` | TypeScript configuration with strict mode and the `@/` path alias for absolute imports. |
+| `vitest.config.ts` | Vitest configuration for unit and component tests. |
+| `playwright.config.ts` | Playwright configuration for integration and E2E tests. |
+| `lefthook.yml` | Git hook configuration (pre-commit linting, commit-msg validation). |
+| `.env` | Default environment variables (committed). Contains the local `DATABASE_URL` and non-secret defaults. |
+
+<Warning>
+  Never put secret keys in `.env`. Create a `.env.local` file instead — it is gitignored and will not be committed to version control.
+</Warning>
+
+## Customization entry points
+
+The fastest way to find customization points is to search the codebase for `FIXME:`. The most important files to update when starting a new project are:
+
+- `src/utils/AppConfig.ts` — application name and supported locales
+- `src/templates/BaseTemplate.tsx` — default page layout and theme
+- `next.config.ts` — Next.js and plugin configuration
+- `public/favicon.ico` and related icon files — site favicon
+- `.env` — default environment variable values
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get the project running locally in under 5 minutes
+  </Card>
+  <Card title="Authentication" icon="lock" href="/features/authentication">
+    Learn how Clerk is integrated and how to extend it
+  </Card>
+  <Card title="Database" icon="database" href="/features/database">
+    Understand the DrizzleORM schema and migration workflow
+  </Card>
+  <Card title="Internationalization" icon="globe" href="/features/internationalization">
+    Add and manage translations with next-intl and Crowdin
+  </Card>
+</CardGroup>

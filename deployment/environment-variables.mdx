@@ -1,0 +1,185 @@
+---
+title: "Environment variables reference for Next.js Boilerplate"
+description: "All env vars validated with T3 Env and Zod at startup. Required: Clerk keys and DATABASE_URL. Optional: Arcjet, PostHog, Better Stack logging, and Sentry DSN."
+---
+
+All environment variables in Next.js Boilerplate are declared and validated in `src/libs/Env.ts` using [T3 Env](https://env.t3.gg/) and [Zod](https://zod.dev/). If a required variable is missing or a value fails validation, the application will throw an error at startup — before any request is served. This fail-fast behavior prevents misconfigurations from causing silent runtime failures.
+
+<Note>
+  Never commit secret values to version control. Store sensitive keys in `.env.local` (development) or `.env.production.local` (production). Both files are gitignored by default.
+</Note>
+
+## Where to define variables
+
+| File | When to use |
+|------|-------------|
+| `.env` | Non-sensitive defaults checked into source control |
+| `.env.local` | Developer secrets on your local machine (gitignored) |
+| `.env.production` | Non-sensitive production defaults checked into source control |
+| `.env.production.local` | Production secrets for your hosting provider (gitignored) |
+
+## Server-side variables
+
+Server-side variables are only available in server components, API routes, and middleware. They are never sent to the browser.
+
+### Required
+
+<ParamField path="CLERK_SECRET_KEY" type="string" required>
+  Clerk secret key for server-side authentication. Obtain this from your [Clerk Dashboard](https://clerk.com) under **API Keys**. Must have a minimum length of 1 character.
+
+  ```bash .env.local
+  CLERK_SECRET_KEY=sk_test_...
+  ```
+</ParamField>
+
+<ParamField path="DATABASE_URL" type="string" required>
+  PostgreSQL connection string. Used by DrizzleORM for all database access and by `drizzle-kit migrate` during the build step. Must have a minimum length of 1 character.
+
+  For local development, the project ships with PGlite (in-memory Postgres) — no Docker required. For production, [Neon](https://get.neon.com/BMFYNtx) offers a free-tier PostgreSQL database that is tested and compatible with this boilerplate.
+
+  ```bash .env.local (development)
+  DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres
+  ```
+
+  ```bash .env.production.local (production)
+  DATABASE_URL=postgresql://user:password@host/dbname
+  ```
+
+  <Warning>
+    An incorrect `DATABASE_URL` during a production build will cause `npm run build` to time out after 60 seconds with the error: *"because it took more than 60 seconds"*. Always verify your connection string before deploying.
+  </Warning>
+</ParamField>
+
+### Optional
+
+<ParamField path="ARCJET_KEY" type="string">
+  API key for [Arcjet](https://launch.arcjet.com/Q6eLbRE) security, bot detection, and WAF protection. Must start with the prefix `ajkey_`. When omitted, Arcjet protection is disabled.
+
+  ```bash .env.local
+  ARCJET_KEY=ajkey_...
+  ```
+</ParamField>
+
+## Client-side variables
+
+Client-side variables are prefixed with `NEXT_PUBLIC_` and are included in the browser bundle. Do not store secrets in these variables.
+
+### Required
+
+<ParamField path="NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" type="string" required>
+  Clerk publishable key for client-side authentication. Obtain this from your [Clerk Dashboard](https://clerk.com) under **API Keys**. This key is safe to expose in the browser.
+
+  ```bash .env
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
+  ```
+</ParamField>
+
+### Optional
+
+<ParamField path="NEXT_PUBLIC_APP_URL" type="string">
+  The canonical URL of your deployed application (e.g. `https://yourdomain.com`). Used to generate absolute URLs for SEO metadata, Open Graph tags, sitemaps, and canonical links. When omitted, relative URLs are used.
+
+  ```bash .env.production
+  NEXT_PUBLIC_APP_URL=https://demo.nextjs-boilerplate.com
+  ```
+</ParamField>
+
+<ParamField path="NEXT_PUBLIC_LOGGING_LEVEL" type="string" default="info">
+  Controls the minimum severity level for LogTape log output. Accepts one of: `error`, `warning`, `info`, `debug`, `trace`, `fatal`. Defaults to `info`.
+
+  Set to `debug` in development to see verbose output, and `info` or `error` in production to reduce noise.
+
+  ```bash .env
+  NEXT_PUBLIC_LOGGING_LEVEL=debug
+  ```
+
+  ```bash .env.production
+  NEXT_PUBLIC_LOGGING_LEVEL=info
+  ```
+</ParamField>
+
+<ParamField path="NEXT_PUBLIC_BETTER_STACK_SOURCE_TOKEN" type="string">
+  Source token for [Better Stack](https://betterstack.com) log ingestion. When set alongside `NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST`, all LogTape logs are forwarded to Better Stack for storage and querying.
+
+  ```bash .env.production.local
+  NEXT_PUBLIC_BETTER_STACK_SOURCE_TOKEN=your_source_token
+  ```
+</ParamField>
+
+<ParamField path="NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST" type="string">
+  The ingestion endpoint for Better Stack. Found alongside your source token in the Better Stack Logs Dashboard under **Sources**.
+
+  ```bash .env.production.local
+  NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST=https://in.logs.betterstack.com
+  ```
+</ParamField>
+
+<ParamField path="NEXT_PUBLIC_POSTHOG_KEY" type="string">
+  Project API key for [PostHog](https://posthog.com) analytics and feature flags. When omitted, analytics tracking is disabled.
+
+  ```bash .env.production.local
+  NEXT_PUBLIC_POSTHOG_KEY=phc_...
+  ```
+</ParamField>
+
+<ParamField path="NEXT_PUBLIC_POSTHOG_HOST" type="string">
+  The PostHog ingestion host. Defaults to `https://us.i.posthog.com` for US-region projects. Change to `https://eu.i.posthog.com` for EU-region projects.
+
+  ```bash .env
+  NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
+  ```
+</ParamField>
+
+## Shared variables
+
+<ParamField path="NODE_ENV" type="string">
+  Standard Node.js environment identifier. Accepts `development`, `production`, or `test`. Set automatically by Next.js — you rarely need to set this manually.
+</ParamField>
+
+## Full validation source
+
+The complete validation schema lives in `src/libs/Env.ts`:
+
+```typescript src/libs/Env.ts
+import { createEnv } from '@t3-oss/env-nextjs';
+import * as z from 'zod';
+
+export const Env = createEnv({
+  server: {
+    ARCJET_KEY: z.string().startsWith('ajkey_').optional(),
+    CLERK_SECRET_KEY: z.string().min(1),
+    DATABASE_URL: z.string().min(1),
+  },
+  client: {
+    NEXT_PUBLIC_APP_URL: z.string().optional(),
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: z.string().min(1),
+    NEXT_PUBLIC_LOGGING_LEVEL: z
+      .enum(['error', 'info', 'debug', 'warning', 'trace', 'fatal'])
+      .default('info'),
+    NEXT_PUBLIC_BETTER_STACK_SOURCE_TOKEN: z.string().optional(),
+    NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST: z.string().optional(),
+    NEXT_PUBLIC_POSTHOG_KEY: z.string().optional(),
+    NEXT_PUBLIC_POSTHOG_HOST: z.string().optional(),
+  },
+  shared: {
+    NODE_ENV: z.enum(['test', 'development', 'production']).optional(),
+  },
+  runtimeEnv: {
+    ARCJET_KEY: process.env.ARCJET_KEY,
+    CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY,
+    DATABASE_URL: process.env.DATABASE_URL,
+    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+    NEXT_PUBLIC_LOGGING_LEVEL: process.env.NEXT_PUBLIC_LOGGING_LEVEL,
+    NEXT_PUBLIC_BETTER_STACK_SOURCE_TOKEN: process.env.NEXT_PUBLIC_BETTER_STACK_SOURCE_TOKEN,
+    NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST: process.env.NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST,
+    NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
+    NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
+    NODE_ENV: process.env.NODE_ENV,
+  },
+});
+```
+
+<Tip>
+  Always read environment variables through the `Env` object rather than accessing `process.env` directly. The `Env` object provides type-safe, validated access and will surface misconfiguration errors at startup.
+</Tip>

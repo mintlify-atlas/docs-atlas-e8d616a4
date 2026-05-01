@@ -1,0 +1,275 @@
+---
+title: "Internationalization (i18n) with next-intl and Crowdin"
+description: "Add multi-language support to your Next.js app using next-intl for routing and translations, with Crowdin for automated translation management."
+---
+
+Next.js Boilerplate uses [next-intl](https://next-intl.dev) for internationalization (i18n). All user-visible strings are stored in JSON locale files under `src/locales/`, routing is handled through a locale segment in the URL (`/en/`, `/fr/`), and navigation utilities are locale-aware by default. For translation management, the project integrates with [Crowdin](https://crowdin.com) — you maintain the English source strings, and Crowdin handles generating translations for every other language, with optional machine translation support.
+
+## Supported locales
+
+The locale configuration is centralized in `src/utils/AppConfig.ts`:
+
+```typescript src/utils/AppConfig.ts
+import { enUS, frFR } from '@clerk/localizations';
+import type { LocalePrefixMode } from 'next-intl/routing';
+
+const localePrefix: LocalePrefixMode = 'as-needed';
+
+export const AppConfig = {
+  name: 'Nextjs Starter',
+  i18n: {
+    locales: ['en', 'fr'],
+    defaultLocale: 'en',
+    localePrefix,
+  },
+};
+```
+
+The `localePrefix: 'as-needed'` setting means the default locale (`en`) does not get a prefix in the URL — `/about` serves English, while `/fr/about` serves French.
+
+## Adding a new locale
+
+<Steps>
+  <Step title="Add the locale to AppConfig">
+    Open `src/utils/AppConfig.ts` and add the new locale code to the `locales` array:
+
+    ```typescript
+    locales: ['en', 'fr', 'de'],
+    ```
+  </Step>
+
+  <Step title="Create a translation file">
+    Create `src/locales/de.json` by copying `src/locales/en.json` as a starting point. Translate each string value:
+
+    ```json src/locales/de.json
+    {
+      "RootLayout": {
+        "home_link": "Startseite",
+        "sign_in_link": "Anmelden",
+        "sign_up_link": "Registrieren"
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Add the Clerk localization (if using Clerk auth)">
+    Import the Clerk localization package for the new locale and register it in `AppConfig.ts`:
+
+    ```typescript src/utils/AppConfig.ts
+    import { enUS, frFR, deDE } from '@clerk/localizations';
+
+    const supportedLocales: Record<string, LocalizationResource> = {
+      en: enUS,
+      fr: frFR,
+      de: deDE,
+    };
+    ```
+  </Step>
+
+  <Step title="Verify translations">
+    Run the i18n validation check to make sure no keys are missing or mismatched:
+
+    ```bash
+    npm run check:i18n
+    ```
+
+    This command uses [i18n-check](https://github.com/ixartz/i18n-check) to detect missing translation keys, extra keys, and mismatched interpolation variables across all locale files.
+  </Step>
+</Steps>
+
+## Locale file structure
+
+Translation files live in `src/locales/` — one JSON file per language. Keys are organized by component or page namespace:
+
+<CodeGroup>
+
+```json src/locales/en.json
+{
+  "RootLayout": {
+    "home_link": "Home",
+    "about_link": "About",
+    "sign_in_link": "Sign in",
+    "sign_up_link": "Sign up"
+  },
+  "CounterForm": {
+    "presentation": "The counter is stored in the database and incremented by the value you provide.",
+    "label_increment": "Increment by",
+    "button_increment": "Increment",
+    "error_increment_range": "Value must be between 1 and 3"
+  },
+  "Dashboard": {
+    "meta_title": "Dashboard",
+    "hello_message": "Hello {email}!"
+  }
+}
+```
+
+```json src/locales/fr.json
+{
+  "RootLayout": {
+    "home_link": "Accueil",
+    "about_link": "A propos",
+    "sign_in_link": "Se connecter",
+    "sign_up_link": "S'inscrire"
+  },
+  "CounterForm": {
+    "presentation": "Le compteur est stocké dans la base de données et incrémenté par la valeur que vous fournissez.",
+    "label_increment": "Incrémenter de",
+    "button_increment": "Incrémenter",
+    "error_increment_range": "La valeur doit être entre 1 et 3"
+  },
+  "Dashboard": {
+    "meta_title": "Tableau de bord",
+    "hello_message": "Bonjour {email}!"
+  }
+}
+```
+
+</CodeGroup>
+
+## Routing configuration
+
+next-intl routing is defined in `src/libs/I18nRouting.ts`, which reads directly from `AppConfig`:
+
+```typescript src/libs/I18nRouting.ts
+import { defineRouting } from 'next-intl/routing';
+import { AppConfig } from '@/utils/AppConfig';
+
+export const routing = defineRouting({
+  locales: AppConfig.i18n.locales,
+  localePrefix: AppConfig.i18n.localePrefix,
+  defaultLocale: AppConfig.i18n.defaultLocale,
+});
+```
+
+## Locale-aware navigation
+
+Use the navigation helpers from `src/libs/I18nNavigation.ts` instead of Next.js's built-in `Link`, `useRouter`, and `usePathname`. These wrappers automatically prepend the correct locale prefix:
+
+```typescript src/libs/I18nNavigation.ts
+import { createNavigation } from 'next-intl/navigation';
+import { routing } from './I18nRouting';
+
+export const { Link, usePathname, useRouter } = createNavigation(routing);
+```
+
+Use them in your components:
+
+```typescript
+import { Link } from '@/libs/I18nNavigation';
+
+// Renders as /fr/dashboard when locale is 'fr'
+<Link href="/dashboard">Go to dashboard</Link>
+```
+
+## URL structure
+
+All pages live under `src/app/[locale]/`, which provides the locale parameter to every route:
+
+```
+src/app/[locale]/
+├── layout.tsx          # Root locale layout — sets lang attribute, wraps NextIntlClientProvider
+├── (marketing)/        # Public pages: /, /about, /portfolio
+└── (auth)/             # Auth-gated pages: /sign-in, /sign-up, /dashboard
+```
+
+The root locale layout in `src/app/[locale]/layout.tsx` validates the locale against the allowed list, calls `setRequestLocale()`, and wraps children in `NextIntlClientProvider`:
+
+```typescript src/app/[locale]/layout.tsx
+export default async function RootLayout(props: {
+  children: React.ReactNode;
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await props.params;
+
+  if (!hasLocale(routing.locales, locale)) {
+    notFound();
+  }
+
+  setRequestLocale(locale);
+
+  return (
+    <html lang={locale}>
+      <body>
+        <NextIntlClientProvider>
+          {props.children}
+        </NextIntlClientProvider>
+      </body>
+    </html>
+  );
+}
+```
+
+## Using translations in components
+
+<Tabs>
+  <Tab title="Server components">
+    Use `getTranslations` from `next-intl/server` in async server components and layouts:
+
+    ```typescript
+    import { getTranslations } from 'next-intl/server';
+
+    export default async function AboutPage(props: { params: Promise<{ locale: string }> }) {
+      const { locale } = await props.params;
+      const t = await getTranslations({ locale, namespace: 'About' });
+
+      return <h1>{t('meta_title')}</h1>;
+    }
+    ```
+  </Tab>
+  <Tab title="Client components">
+    Use `useTranslations` from `next-intl` in client components:
+
+    ```typescript
+    'use client';
+
+    import { useTranslations } from 'next-intl';
+
+    export const CounterForm = () => {
+      const t = useTranslations('CounterForm');
+
+      return <p>{t('presentation')}</p>;
+    };
+    ```
+  </Tab>
+</Tabs>
+
+## Crowdin integration
+
+[Crowdin](https://crowdin.com) automates translation management. As a developer, you only maintain the English locale file (`src/locales/en.json`). Crowdin syncs your source strings, manages translations through its platform, and pushes translated files back to the repository.
+
+<Steps>
+  <Step title="Create a Crowdin project">
+    Sign up at [crowdin.com](https://crowdin.com) and create a new project. Note the project ID from the project settings page.
+  </Step>
+
+  <Step title="Generate a Personal Access Token">
+    Go to **Account Settings** > **API** in Crowdin and create a new Personal Access Token.
+  </Step>
+
+  <Step title="Add secrets to GitHub Actions">
+    In your GitHub repository, go to **Settings** > **Secrets and variables** > **Actions** and add:
+
+    - `CROWDIN_PROJECT_ID` — your Crowdin project ID
+    - `CROWDIN_PERSONAL_TOKEN` — your personal access token
+  </Step>
+</Steps>
+
+Once configured, every push to the `main` branch triggers a GitHub Actions workflow that syncs your locale files with Crowdin. Translations completed in Crowdin are automatically committed back to the repository.
+
+## Validating translations
+
+Run the i18n check at any time to detect issues across all locale files:
+
+```bash
+npm run check:i18n
+```
+
+This catches:
+- Keys present in English but missing in other locales
+- Extra keys in translated files that don't exist in the source
+- Mismatched interpolation variables (e.g., `{email}` missing from a translated string)
+
+<Tip>
+  The i18n check runs automatically in CI on every pull request, preventing incomplete translations from reaching production.
+</Tip>

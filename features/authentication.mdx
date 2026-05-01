@@ -1,0 +1,173 @@
+---
+title: "Set up Clerk authentication in Next.js Boilerplate"
+description: "Set up Clerk in Next.js Boilerplate for sign up, sign in, social OAuth, MFA, passkeys, and user profile management — add two API keys to get started."
+---
+
+Next.js Boilerplate uses [Clerk](https://clerk.com) for authentication. Clerk is a complete user management platform that handles every authentication flow you need — from basic email/password sign-up to social OAuth, multi-factor authentication, and passkeys — without you writing a single line of auth logic. Once you add your API keys, users can sign up, sign in, and manage their accounts through fully hosted, customizable UI components.
+
+## What's included
+
+Clerk provides the following authentication features out of the box:
+
+<CardGroup cols={2}>
+  <Card title="Sign up & sign in" icon="user-plus">
+    Email/password registration and login with email verification
+  </Card>
+  <Card title="Social auth" icon="google">
+    OAuth with Google, GitHub, Facebook, Twitter, Apple, and more
+  </Card>
+  <Card title="Password recovery" icon="key">
+    Forgot password and reset password flows, fully hosted by Clerk
+  </Card>
+  <Card title="Multi-factor auth (MFA)" icon="shield-check">
+    TOTP authenticator apps and SMS one-time codes
+  </Card>
+  <Card title="Passkeys" icon="fingerprint">
+    Passwordless login using device biometrics via WebAuthn
+  </Card>
+  <Card title="Magic links" icon="wand-magic-sparkles">
+    Passwordless authentication via email link
+  </Card>
+  <Card title="User profile" icon="id-card">
+    Built-in profile management, email changes, and account deletion
+  </Card>
+  <Card title="User impersonation" icon="user-secret">
+    Impersonate users for support and debugging purposes
+  </Card>
+</CardGroup>
+
+## Setting up Clerk
+
+<Steps>
+  <Step title="Create a Clerk account">
+    Go to [clerk.com](https://clerk.com) and create a free account. Once signed in, create a new application from the Clerk Dashboard. You can choose which sign-in methods to enable (email, Google, GitHub, etc.) during the application creation wizard.
+  </Step>
+
+  <Step title="Copy your API keys">
+    In the Clerk Dashboard, navigate to your application's **API Keys** page. Copy both keys:
+
+    - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` — safe to expose in the browser
+    - `CLERK_SECRET_KEY` — server-only, never expose publicly
+  </Step>
+
+  <Step title="Add keys to your environment file">
+    Create or open `.env.local` in the root of your project (this file is not tracked by Git) and add your keys:
+
+    ```bash .env.local
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
+    CLERK_SECRET_KEY=sk_test_...
+    ```
+
+    <Warning>
+      Never commit `.env.local` or expose `CLERK_SECRET_KEY` in client-side code. The boilerplate's `.gitignore` already excludes this file.
+    </Warning>
+  </Step>
+
+  <Step title="Start the development server">
+    ```bash
+    npm run dev
+    ```
+
+    Navigate to `http://localhost:3000/sign-up` to see Clerk's hosted sign-up form, or `/sign-in` for the sign-in page. Authentication is fully functional at this point.
+  </Step>
+</Steps>
+
+## Environment variable validation
+
+The boilerplate validates all environment variables at startup using [T3 Env](https://env.t3.gg). The Clerk keys are declared in `src/libs/Env.ts`:
+
+```typescript src/libs/Env.ts
+export const Env = createEnv({
+  server: {
+    CLERK_SECRET_KEY: z.string().min(1),
+    // ...
+  },
+  client: {
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: z.string().min(1),
+    // ...
+  },
+  runtimeEnv: {
+    CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY,
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+    // ...
+  },
+});
+```
+
+If either key is missing or empty, the app will throw a descriptive error at startup rather than failing silently at runtime.
+
+## Route structure
+
+All authenticated routes live in the `(auth)` route group under `src/app/[locale]/(auth)/`. This group wraps all its children in a `ClerkProvider`, configures locale-aware redirect URLs, and keeps auth logic isolated from public pages.
+
+```
+src/app/[locale]/
+├── (auth)/
+│   ├── layout.tsx          # ClerkProvider with locale-aware URLs
+│   ├── (center)/
+│   │   ├── sign-in/        # /sign-in — Clerk <SignIn /> component
+│   │   └── sign-up/        # /sign-up — Clerk <SignUp /> component
+│   └── dashboard/
+│       ├── layout.tsx      # Dashboard nav with <SignOutButton />
+│       └── page.tsx        # Protected dashboard page
+└── (marketing)/            # Public pages (no auth required)
+```
+
+The auth layout in `src/app/[locale]/(auth)/layout.tsx` handles locale-prefixed redirect URLs automatically:
+
+```typescript src/app/[locale]/(auth)/layout.tsx
+return (
+  <ClerkProvider
+    appearance={{
+      cssLayerName: 'clerk', // Ensure Clerk is compatible with Tailwind CSS v4
+    }}
+    localization={clerkLocale}
+    signInUrl={signInUrl}
+    signUpUrl={signUpUrl}
+    signInFallbackRedirectUrl={dashboardUrl}
+    signUpFallbackRedirectUrl={dashboardUrl}
+    afterSignOutUrl={afterSignOutUrl}
+  >
+    {props.children}
+  </ClerkProvider>
+);
+```
+
+## Clerk localization
+
+Clerk's UI components are localized to match the active locale. `AppConfig.ts` maps each supported locale to its Clerk localization resource:
+
+```typescript src/utils/AppConfig.ts
+import { enUS, frFR } from '@clerk/localizations';
+
+const supportedLocales: Record<string, LocalizationResource> = {
+  en: enUS,
+  fr: frFR,
+};
+
+export const ClerkLocalizations = {
+  defaultLocale: enUS,
+  supportedLocales,
+};
+```
+
+When a user visits `/fr/sign-in`, Clerk renders its sign-in UI in French automatically.
+
+<Tip>
+  To add a new locale to Clerk's UI, import the corresponding localization package from `@clerk/localizations` and add it to the `supportedLocales` map in `src/utils/AppConfig.ts`.
+</Tip>
+
+## Sign-out
+
+The dashboard layout includes a `<SignOutButton />` from `@clerk/nextjs` in the navigation bar. Clicking it signs the user out and redirects to the locale-appropriate home page.
+
+```typescript src/app/[locale]/(auth)/dashboard/layout.tsx
+import { SignOutButton } from '@clerk/nextjs';
+
+// Inside the layout:
+<SignOutButton>
+  <button className="border-none text-gray-700 hover:text-gray-900" type="button">
+    {t('sign_out')}
+  </button>
+</SignOutButton>
+```

@@ -1,0 +1,143 @@
+---
+title: 'Continuous production monitoring with Checkly checks'
+description: 'Use Checkly to run Playwright end-to-end tests against your production environment on a schedule from multiple global locations and get alerted on failures.'
+---
+
+The boilerplate uses [Checkly](https://www.checklyhq.com) to run end-to-end tests against your live production environment on a recurring schedule. Unlike pre-deployment tests that run once on CI, Checkly continuously exercises your application from real data centers around the world and alerts you when something breaks in production. The monitoring configuration lives in code alongside your application, so check schedules, alert recipients, and target URLs are version-controlled and reviewed like any other change.
+
+## How it works
+
+Checkly picks up any test file matching `**/tests/e2e/**/*.check.e2e.ts` and runs it from the configured locations at the configured frequency. These files use the same Playwright API as your regular E2E tests, but they run against your deployed environment rather than a local dev server.
+
+Regular E2E tests (files ending in `*.e2e.ts`) are run before deployment to verify the application is ready. Checkly monitoring tests (files ending in `*.check.e2e.ts`) run continuously after deployment to verify the application stays healthy.
+
+## Checkly configuration
+
+The `checkly.config.ts` file at the repository root defines the project settings, check locations, frequency, and alert channels:
+
+```typescript checkly.config.ts
+import { defineConfig } from 'checkly';
+import { EmailAlertChannel, Frequency } from 'checkly/constructs';
+
+const sendDefaults = {
+  sendFailure: true,
+  sendRecovery: true,
+  sendDegraded: true,
+};
+
+const emailChannel = new EmailAlertChannel('email-channel-1', {
+  address: process.env.CHECKLY_EMAIL_ADDRESS ?? '',
+  ...sendDefaults,
+});
+
+export const config = defineConfig({
+  projectName: process.env.CHECKLY_PROJECT_NAME ?? '',
+  logicalId: process.env.CHECKLY_LOGICAL_ID ?? '',
+  repoUrl: 'https://github.com/ixartz/Next-js-Boilerplate',
+  checks: {
+    locations: ['us-east-1', 'eu-central-1'],
+    tags: ['website'],
+    runtimeId: '2024.02',
+    browserChecks: {
+      frequency: Frequency.EVERY_24H,
+      testMatch: '**/tests/e2e/**/*.check.e2e.ts',
+      alertChannels: [emailChannel],
+    },
+    playwrightConfig: {
+      use: {
+        baseURL: process.env.ENVIRONMENT_URL ?? process.env.NEXT_PUBLIC_APP_URL,
+        extraHTTPHeaders: {
+          'x-vercel-protection-bypass': process.env.VERCEL_BYPASS_TOKEN,
+        },
+      },
+    },
+  },
+  cli: {
+    runLocation: 'us-east-1',
+    reporters: ['list'],
+  },
+});
+
+export default config;
+```
+
+Checks run from two locations by default — `us-east-1` and `eu-central-1` — so you get coverage for both North American and European users. The frequency is set to `EVERY_24H`; change this to a shorter interval such as `Frequency.EVERY_1H` if you need more frequent verification.
+
+<Tip>
+  Update `projectName`, `logicalId`, and the email address in `checkly.config.ts` before deploying. These values identify your project in the Checkly Dashboard and determine where failure alerts are sent.
+</Tip>
+
+## Example monitoring check
+
+`tests/e2e/Sanity.check.e2e.ts` is the check that ships with the boilerplate. It verifies that the homepage and key navigation links are working:
+
+```typescript tests/e2e/Sanity.check.e2e.ts
+import { expect, test } from '@playwright/test';
+
+test.describe('Sanity', () => {
+  test.describe('Static pages', () => {
+    test('should display the homepage', async ({ page }) => {
+      await page.goto('/');
+
+      await expect(
+        page.getByRole('heading', {
+          name: 'Boilerplate Code for Your Next.js Project with Tailwind CSS',
+        }),
+      ).toBeVisible();
+    });
+
+    test('should navigate to the about page', async ({ page }) => {
+      await page.goto('/');
+
+      await page.getByRole('link', { name: 'About' }).click();
+
+      await expect(page).toHaveURL(/about$/);
+
+      await expect(page.getByText('Welcome to our About page', { exact: false })).toBeVisible();
+    });
+
+    test('should navigate to the portfolio page', async ({ page }) => {
+      await page.goto('/');
+
+      await page.getByRole('link', { name: 'Portfolio' }).click();
+
+      await expect(page).toHaveURL(/portfolio$/);
+
+      await expect(page.locator('main').getByRole('link', { name: /^Portfolio/ })).toHaveCount(6);
+    });
+  });
+});
+```
+
+Add more `*.check.e2e.ts` files to `tests/e2e/` to expand your monitoring coverage. Any critical user flows — authentication, checkout, API health — are good candidates for continuous monitoring checks.
+
+## GitHub Actions setup
+
+Checkly integrates with your CI/CD pipeline so checks are deployed alongside your application. Add the following secrets to your GitHub Actions environment:
+
+| Secret                 | Where to find it                                                    |
+| ---------------------- | ------------------------------------------------------------------- |
+| `CHECKLY_API_KEY`      | Checkly Dashboard > Account Settings > API Keys > Create API key   |
+| `CHECKLY_ACCOUNT_ID`   | Checkly Dashboard > Account Settings > General                      |
+
+<Steps>
+  <Step title="Create a Checkly account">
+    Sign up at [checklyhq.com](https://www.checklyhq.com) and create a new project.
+  </Step>
+  <Step title="Generate an API key">
+    In the Checkly Dashboard, go to **Account Settings > API Keys** and create a new key. Copy it immediately — it will not be shown again.
+  </Step>
+  <Step title="Find your account ID">
+    Your account ID is listed in **Account Settings > General**.
+  </Step>
+  <Step title="Add secrets to GitHub Actions">
+    In your GitHub repository, go to **Settings > Secrets and variables > Actions** and add `CHECKLY_API_KEY` and `CHECKLY_ACCOUNT_ID` as repository secrets.
+  </Step>
+  <Step title="Update checkly.config.ts">
+    Replace the placeholder project name, logical ID, and email address in `checkly.config.ts` with your own values. Also ensure `NEXT_PUBLIC_APP_URL` points to your production URL so Checkly knows which environment to test against.
+  </Step>
+</Steps>
+
+<Warning>
+  The `VERCEL_BYPASS_TOKEN` in `checkly.config.ts` is used to bypass Vercel deployment protection for preview environments. If you are not using Vercel, you can remove the `extraHTTPHeaders` block from the Playwright config.
+</Warning>

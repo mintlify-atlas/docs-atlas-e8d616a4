@@ -1,0 +1,270 @@
+---
+title: "Code quality toolchain: linting, commits, and releases"
+description: "Enforce quality with Oxlint, TypeScript, Knip, Lefthook, Commitlint, and Semantic Release. Covers linting, commit conventions, and automated GitHub releases."
+---
+
+The boilerplate enforces code quality at every stage of the development workflow: in your editor, at commit time, in pull request reviews, and at release. The toolchain replaces several historically common tools — ESLint is replaced by Oxlint, Prettier by Oxfmt, and Husky by Lefthook — with faster, lower-configuration alternatives that share the same Ultracite preset. Together they eliminate entire categories of bugs before code reaches production and automate the tedious parts of releasing software.
+
+## Linting and formatting
+
+The linter is [Oxlint](https://oxc.rs/docs/guide/usage/linter) with the [Ultracite](https://ultracite.dev) preset, which bundles opinionated rule sets for core JavaScript, React, and Next.js. The formatter is [Oxfmt](https://oxc.rs/docs/guide/usage/formatter).
+
+<CodeGroup>
+
+```bash Check for issues
+npm run lint
+```
+
+```bash Fix auto-fixable issues
+npm run lint:fix
+```
+
+</CodeGroup>
+
+The `oxlint.config.ts` extends the Ultracite core, React, and Next.js rule sets and applies a small set of project-specific overrides:
+
+```typescript oxlint.config.ts
+import { defineConfig } from 'oxlint';
+import core from 'ultracite/oxlint/core';
+import next from 'ultracite/oxlint/next';
+import react from 'ultracite/oxlint/react';
+
+export default defineConfig({
+  extends: [core, react, next],
+  rules: {
+    'no-warning-comments': 'off',
+    'no-inline-comments': 'off',
+    'typescript/consistent-type-definitions': ['error', 'type'],
+    'jsdoc/require-param': 'error',
+    'jsdoc/require-param-description': 'error',
+    'jsdoc/require-returns': 'error',
+    'jsdoc/require-returns-description': 'error',
+  },
+});
+```
+
+<Note>
+  JSDoc `@param` and `@returns` annotations are required by the linter. Every exported function must be fully documented.
+</Note>
+
+## TypeScript type checking
+
+TypeScript strict mode is enabled. Run a full project-wide type check without emitting files:
+
+```bash
+npm run check:types
+```
+
+This runs `tsc --noEmit --pretty`, checking all files matched by `tsconfig.json`. Type errors are reported with source locations and are treated as build failures in CI.
+
+## Dependency and dead code analysis
+
+[Knip](https://knip.dev) detects unused exports, unused dependencies, and dead files across the entire project:
+
+```bash
+npm run check:deps
+```
+
+The `knip.config.ts` excludes files that Knip cannot fully analyse (such as Checkly config and Playwright test files) and suppresses known false positives:
+
+```typescript knip.config.ts
+const config: KnipConfig = {
+  ignore: ['checkly.config.ts', 'src/libs/I18n.ts', 'src/types/I18n.ts', 'tests/**/*.ts'],
+  ignoreDependencies: ['@commitlint/types', '@clerk/shared', '@swc/helpers', 'postcss', 'vite'],
+  ignoreBinaries: ['production'],
+  compilers: {
+    css: (text: string) => [...text.matchAll(/(?<=@)import[^;]+/g)].join('\n'),
+  },
+};
+```
+
+## i18n completeness check
+
+Verify that all translation keys present in the English source locale exist in every other locale, and that there are no unused translation keys in the source:
+
+```bash
+npm run check:i18n
+```
+
+This runs `i18n-check` against `src/locales/` using the `next-intl` format. Missing or extra keys are reported as errors.
+
+## Lefthook Git hooks
+
+[Lefthook](https://github.com/evilmartians/lefthook) runs quality checks automatically at commit time, replacing Husky. Two hooks are configured in `lefthook.yml`:
+
+```yaml lefthook.yml
+# Validate commit messages
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: npx --no -- commitlint --edit {1}
+
+# Validate content before committing
+pre-commit:
+  jobs:
+    - name: ultracite
+      run: npx ultracite fix --type-aware --type-check
+      glob:
+        - '**/*.js'
+        - '**/*.jsx'
+        - '**/*.ts'
+        - '**/*.tsx'
+        - '**/*.json'
+        - '**/*.jsonc'
+        - '**/*.css'
+      stage_fixed: true
+    - name: knip
+      glob: '*'
+      run: npm run check:deps
+```
+
+The `pre-commit` hook runs Ultracite (lint + format) on staged files matching the glob patterns and automatically re-stages any files it fixes (`stage_fixed: true`). It also runs Knip to catch any dead code introduced by the staged changes. The `commit-msg` hook validates the commit message format before the commit is recorded.
+
+<Tip>
+  Because Lefthook uses `stage_fixed: true`, auto-fixed formatting changes are included in your commit automatically — you don't need to `git add` again after the hook runs.
+</Tip>
+
+## Commitlint and Commitizen
+
+All commit messages must follow the [Conventional Commits](https://www.conventionalcommits.org/) specification. The `commitlint.config.ts` extends `@commitlint/config-conventional` and ignores automated commits from Dependabot:
+
+```typescript commitlint.config.ts
+import type { UserConfig } from '@commitlint/types';
+
+const Configuration: UserConfig = {
+  extends: ['@commitlint/config-conventional'],
+  ignores: [(message) => message.startsWith('chore: bump') || message.startsWith('Updating')],
+};
+
+export default Configuration;
+```
+
+To write a commit message interactively with the Commitizen CLI, which walks you through selecting a type, writing a description, and optionally adding a breaking change footer:
+
+```bash
+npm run commit
+```
+
+### Commit types reference
+
+<AccordionGroup>
+  <Accordion title="feat — new feature or functionality">
+    Use for commits that introduce a new feature visible to users or consumers of the API. Triggers a **minor** version bump in Semantic Release.
+
+    ```
+    feat: add password reset flow
+    ```
+  </Accordion>
+  <Accordion title="fix — bug fix">
+    Use for commits that fix a bug in existing functionality. Triggers a **patch** version bump in Semantic Release.
+
+    ```
+    fix: correct locale prefix on sign-in redirect
+    ```
+  </Accordion>
+  <Accordion title="docs — documentation only">
+    Use for changes to documentation files only (README, JSDoc comments, etc.). No version bump.
+
+    ```
+    docs: add Arcjet setup instructions to README
+    ```
+  </Accordion>
+  <Accordion title="style — formatting without logic changes">
+    Use for whitespace, formatting, or missing semicolons. No logic change, no version bump.
+
+    ```
+    style: reformat BaseTemplate with Oxfmt
+    ```
+  </Accordion>
+  <Accordion title="refactor — code restructuring">
+    Use for changes that neither fix a bug nor add a feature. No version bump.
+
+    ```
+    refactor: extract i18n path logic into helper
+    ```
+  </Accordion>
+  <Accordion title="perf — performance improvement">
+    Use for changes that improve performance without changing behaviour. Triggers a **patch** version bump.
+
+    ```
+    perf: memoize routing config in middleware
+    ```
+  </Accordion>
+  <Accordion title="test — adding or updating tests">
+    Use for adding new tests or correcting existing tests. No version bump.
+
+    ```
+    test: add integration tests for counter API
+    ```
+  </Accordion>
+  <Accordion title="build — build system changes">
+    Use for changes to the build system or external dependencies (e.g. npm, Vite config). No version bump.
+
+    ```
+    build: upgrade Next.js to 16.2.4
+    ```
+  </Accordion>
+  <Accordion title="ci — CI configuration and scripts">
+    Use for changes to CI configuration files and scripts (GitHub Actions, etc.). No version bump.
+
+    ```
+    ci: add Codecov upload step to test workflow
+    ```
+  </Accordion>
+  <Accordion title="chore — maintenance tasks">
+    Use for routine maintenance that does not modify source or test files (updating configs, dependencies). No version bump.
+
+    ```
+    chore: update lefthook to 2.1.6
+    ```
+  </Accordion>
+  <Accordion title="revert — reverts a previous commit">
+    Use to undo a previous commit. The body should reference the commit being reverted.
+
+    ```
+    revert: feat: add password reset flow
+    ```
+  </Accordion>
+</AccordionGroup>
+
+<Note>
+  A `BREAKING CHANGE:` footer in any commit type triggers a **major** version bump in Semantic Release, regardless of the commit type prefix.
+</Note>
+
+## CodeRabbit AI code reviews
+
+[CodeRabbit](https://www.coderabbit.ai) is pre-configured in the repository. It monitors your GitHub repository and automatically posts an AI-generated review on every pull request — summarising changes, flagging potential issues, and suggesting improvements.
+
+To activate CodeRabbit on your fork:
+
+<Steps>
+  <Step title="Sign in to CodeRabbit">
+    Visit [coderabbit.ai](https://www.coderabbit.ai) and sign in with your GitHub account.
+  </Step>
+  <Step title="Add your repository">
+    From the CodeRabbit dashboard, add your repository. CodeRabbit will install its GitHub App and begin reviewing new pull requests automatically.
+  </Step>
+</Steps>
+
+No API keys or environment variables are required for the default PR review functionality.
+
+## Semantic Release
+
+[Semantic Release](https://semantic-release.gitbook.io) automates version bumps and GitHub release notes based on the Conventional Commits in your merge history. The configuration lives in `package.json`:
+
+```json package.json
+"release": {
+  "branches": ["main"],
+  "plugins": [
+    ["@semantic-release/commit-analyzer", { "preset": "conventionalcommits" }],
+    "@semantic-release/release-notes-generator",
+    "@semantic-release/github"
+  ]
+}
+```
+
+When commits are pushed to `main`, Semantic Release analyses the commit history since the last release, determines the next version number (`feat` → minor, `fix`/`perf` → patch, `BREAKING CHANGE` → major), generates release notes from the commit messages, and publishes a GitHub Release.
+
+<Tip>
+  Because Semantic Release derives versions from commit messages, following the Conventional Commits convention consistently is essential. Use `npm run commit` to ensure every commit is correctly typed.
+</Tip>

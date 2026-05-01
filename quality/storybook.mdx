@@ -1,0 +1,172 @@
+---
+title: "Storybook for component development in Next.js Boilerplate"
+description: "Develop, document, and test UI components in isolation with Storybook, @storybook/nextjs-vite, the a11y addon, and Vitest integration for automated story tests."
+---
+
+The boilerplate includes [Storybook](https://storybook.js.org) pre-configured for Next.js App Router. Storybook lets you build and review UI components in isolation — without running the full application — which speeds up development, makes visual regressions obvious, and produces living documentation for your design system. The integration uses `@storybook/nextjs-vite`, which gives you fast Vite-powered builds with full Next.js feature support including the App Router, server components, and `next/image`.
+
+## Running Storybook
+
+```bash
+npm run storybook
+```
+
+Storybook starts on [http://localhost:6006](http://localhost:6006). The dev server hot-reloads as you edit story files or their corresponding components.
+
+To run all stories as automated tests in headless mode using Vitest and Playwright:
+
+```bash
+npm run storybook:test
+```
+
+## Story file conventions
+
+Story files are co-located with their components in the `src/` directory and follow these naming patterns:
+
+- `ComponentName.stories.ts` — for components without JSX in story args
+- `ComponentName.stories.tsx` — for components whose stories contain inline JSX
+
+Storybook discovers stories using the glob pattern `../src/**/*.stories.@(js|jsx|mjs|ts|tsx)` defined in `.storybook/main.ts`.
+
+## Writing stories
+
+Here is the story file for `BaseTemplate`, the layout shell component. It demonstrates decorators for wrapping stories with providers, `fullscreen` layout, and multiple named story exports with different props:
+
+```typescript src/templates/BaseTemplate.stories.tsx
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { NextIntlClientProvider } from 'next-intl';
+import messages from '@/locales/en.json';
+import { BaseTemplate } from './BaseTemplate';
+
+const meta = {
+  title: 'Example/BaseTemplate',
+  component: BaseTemplate,
+  parameters: {
+    layout: 'fullscreen',
+  },
+  decorators: [
+    (Story) => (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <Story />
+      </NextIntlClientProvider>
+    ),
+  ],
+} satisfies Meta<typeof BaseTemplate>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const BaseWithReactComponent: Story = {
+  args: {
+    children: <div>Children node</div>,
+    leftNav: (
+      <>
+        <li>Link 1</li>
+        <li>Link 2</li>
+      </>
+    ),
+  },
+};
+
+export const BaseWithString: Story = {
+  args: {
+    ...BaseWithReactComponent.args,
+    children: 'String',
+  },
+};
+```
+
+Key patterns to follow when writing stories:
+
+- Use `satisfies Meta<typeof Component>` for full TypeScript inference
+- Wrap stories that need providers (e.g. `NextIntlClientProvider`, Clerk) with a `decorators` array in the `meta` object
+- Use `StoryObj<typeof meta>` (not `StoryObj<typeof Component>`) so args are typed against the decorator context
+- Spread shared args across variants with `...BaseStory.args`
+
+## Addons
+
+The boilerplate includes two addons configured in `.storybook/main.ts`:
+
+<CodeGroup>
+
+```typescript .storybook/main.ts
+const config: StorybookConfig = {
+  stories: ['../src/**/*.mdx', '../src/**/*.stories.@(js|jsx|mjs|ts|tsx)'],
+  addons: ['@storybook/addon-docs', '@storybook/addon-a11y'],
+  framework: {
+    name: '@storybook/nextjs-vite',
+    options: {},
+  },
+  staticDirs: ['../public'],
+  features: {
+    experimentalRSC: true,
+  },
+  core: {
+    disableTelemetry: true,
+  },
+};
+```
+
+```typescript .storybook/preview.ts
+const preview: Preview = {
+  parameters: {
+    nextjs: {
+      appDirectory: true, // Enable App Router support
+    },
+    docs: {
+      toc: true, // Enable table of contents
+    },
+    a11y: {
+      test: 'todo', // Make a11y tests optional
+    },
+  },
+  tags: ['autodocs'],
+};
+```
+
+</CodeGroup>
+
+| Addon | Purpose |
+|---|---|
+| `@storybook/addon-docs` | Auto-generates documentation pages from component props and JSDoc comments. Enabled via the `autodocs` tag in `preview.ts`. |
+| `@storybook/addon-a11y` | Runs accessibility audits using axe-core on every story. Configured as `'todo'` by default so accessibility failures are flagged but don't fail the test run. |
+| `@storybook/addon-vitest` | Runs stories as Vitest tests via `npm run storybook:test`. Powered by the `storybookTest` Vitest plugin in `.storybook/vitest.config.mts`. |
+
+## Vitest integration
+
+The `storybook:test` command uses a separate Vitest configuration at `.storybook/vitest.config.mts` that runs all stories as browser-mode tests in a headless Chromium instance:
+
+```typescript .storybook/vitest.config.mts
+import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
+import { playwright } from '@vitest/browser-playwright';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  plugins: [storybookTest()],
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'storybook',
+          browser: {
+            enabled: true,
+            headless: true,
+            provider: playwright(),
+            instances: [{ browser: 'chromium' }],
+          },
+          setupFiles: ['.storybook/vitest.setup.ts'],
+        },
+      },
+    ],
+  },
+});
+```
+
+<Tip>
+  Because stories run as real browser tests, you can add `play` functions to your stories to simulate user interactions and assert behaviour — the same interactions are then verified in CI via `npm run storybook:test`.
+</Tip>
+
+## Next.js App Router support
+
+The `experimentalRSC: true` feature flag in `main.ts` enables experimental React Server Component support in Storybook. The `nextjs.appDirectory: true` parameter in `preview.ts` activates App Router-specific behaviours such as navigation hooks. The `@storybook/nextjs-vite` framework handles `next/image`, `next/link`, `next/font`, and other Next.js built-ins automatically, so your components render in Storybook exactly as they do in the application.

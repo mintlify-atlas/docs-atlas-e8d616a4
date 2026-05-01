@@ -1,0 +1,126 @@
+---
+title: 'Structured application logging with LogTape and Better Stack'
+description: 'Configure structured logging in Next.js Boilerplate using LogTape, control log levels with an environment variable, and ship logs to Better Stack in production.'
+---
+
+The boilerplate uses [LogTape](https://github.com/dahlia/logtape) as its structured logging library. LogTape is configured in `src/libs/Logger.ts` and exports a single `logger` instance scoped to the `app` category. All application code imports from this module rather than calling `console.log` directly, which keeps formatting consistent and makes it easy to route logs to different sinks. In development, logs are written to the console as JSON Lines. In production, you can forward them to [Better Stack](https://betterstack.com) for centralised storage, search, and alerting.
+
+## Logger configuration
+
+The logger is configured once at module load time using LogTape's `configure` function. Two sinks are registered: a console sink and a Better Stack sink. The Better Stack sink is only activated when both `NEXT_PUBLIC_BETTER_STACK_SOURCE_TOKEN` and `NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST` are present in the environment.
+
+```typescript src/libs/Logger.ts
+import type { AsyncSink } from '@logtape/logtape';
+import {
+  configure,
+  fromAsyncSink,
+  getConsoleSink,
+  getJsonLinesFormatter,
+  getLogger,
+} from '@logtape/logtape';
+import { Env } from './Env';
+
+const betterStackSink: AsyncSink = async (record) => {
+  await fetch(`https://${Env.NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${Env.NEXT_PUBLIC_BETTER_STACK_SOURCE_TOKEN}`,
+    },
+    body: JSON.stringify(record),
+  });
+};
+
+const canForwardToBetterStack =
+  Boolean(Env.NEXT_PUBLIC_BETTER_STACK_SOURCE_TOKEN) &&
+  Boolean(Env.NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST);
+
+await configure({
+  sinks: {
+    console: getConsoleSink({ formatter: getJsonLinesFormatter() }),
+    betterStack: fromAsyncSink(betterStackSink),
+  },
+  loggers: [
+    {
+      category: ['logtape', 'meta'],
+      sinks: ['console'],
+      lowestLevel: 'warning',
+    },
+    {
+      category: ['app'],
+      sinks: canForwardToBetterStack ? ['console', 'betterStack'] : ['console'],
+      lowestLevel: Env.NEXT_PUBLIC_LOGGING_LEVEL,
+    },
+  ],
+});
+
+export const logger = getLogger(['app']);
+```
+
+## Log level
+
+The minimum log level is controlled by the `NEXT_PUBLIC_LOGGING_LEVEL` environment variable. The valid values are validated by Zod at startup — any other value will cause the application to fail fast with a descriptive error.
+
+| Value     | Description                                    |
+| --------- | ---------------------------------------------- |
+| `fatal`   | Application is about to crash                  |
+| `error`   | Unrecoverable errors                           |
+| `warning` | Unexpected states that the app can recover from|
+| `info`    | Normal operational events (default)            |
+| `debug`   | Verbose internal state for debugging           |
+| `trace`   | Extremely fine-grained diagnostic output       |
+
+```bash .env.local
+NEXT_PUBLIC_LOGGING_LEVEL=info
+```
+
+<Note>
+  The default level is `info` when `NEXT_PUBLIC_LOGGING_LEVEL` is not set. Use `debug` or `trace` locally when diagnosing issues, and keep `info` or `warning` in production to reduce noise and ingestion costs.
+</Note>
+
+## Using the logger in application code
+
+Import the `logger` export and call the method that matches the severity of the event. The first argument is a message template; additional arguments are included in the structured output.
+
+```typescript
+import { logger } from '@/libs/Logger';
+
+// Informational event
+logger.info('User signed in', { userId: user.id });
+
+// Warning about a recoverable issue
+logger.warn('Rate limit approaching', { remaining: 5 });
+
+// Error with contextual data
+logger.error('Payment failed', { orderId, reason: error.message });
+
+// Debug output for development diagnostics
+logger.debug('Cache miss', { key: cacheKey });
+```
+
+<Tip>
+  Pass structured data as a second argument rather than interpolating values into the message string. This keeps messages indexable and makes filtering in Better Stack or any log aggregator much easier.
+</Tip>
+
+## Better Stack setup for production
+
+Better Stack stores, queries, and alerts on your log stream. When the source token and ingesting host are configured, `src/libs/Logger.ts` sends every `app`-category log record to Better Stack automatically alongside the console output.
+
+<Steps>
+  <Step title="Create a Better Stack account">
+    Sign up at [betterstack.com](https://betterstack.com) and navigate to **Logs** in the dashboard.
+  </Step>
+  <Step title="Create a new source">
+    Go to **Sources > Connect source**. Give the source a name and select **Node.js** as the platform. Better Stack will display a source token and an ingesting host URL.
+  </Step>
+  <Step title="Set environment variables">
+    Copy the token and host into your production environment variables:
+
+    ```bash .env.production
+    NEXT_PUBLIC_BETTER_STACK_SOURCE_TOKEN=your_source_token
+    NEXT_PUBLIC_BETTER_STACK_INGESTING_HOST=in.logtail.com
+    ```
+  </Step>
+</Steps>
+
+Once these variables are set, all logs emitted by `logger` will appear in your Better Stack Live Tail view in near real time and can be queried using SQL from the Logs dashboard.

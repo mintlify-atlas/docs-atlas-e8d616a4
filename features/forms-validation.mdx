@@ -1,0 +1,232 @@
+---
+title: "Type-safe forms with React Hook Form and Zod schemas"
+description: "Build validated forms with React Hook Form, Zod, and @hookform/resolvers. One schema powers both client-side errors and server-side API request validation."
+---
+
+Next.js Boilerplate uses [React Hook Form](https://react-hook-form.com) for form state management and [Zod](https://zod.dev) for schema-based validation. The two libraries are connected through `@hookform/resolvers`, which lets you pass a Zod schema directly to React Hook Form as the validation resolver. This approach gives you a single source of truth for both runtime validation and TypeScript types — you define the schema once and get type-safe form values automatically.
+
+## How it works
+
+The validation flow has three parts:
+
+1. **Zod schema** — defines the shape and rules for your form data in `src/validations/`
+2. **`zodResolver`** — bridges Zod and React Hook Form so validation runs on submit and on change
+3. **React Hook Form** — manages form state, tracks errors, and handles submission
+
+## Real example: CounterValidation
+
+The boilerplate ships with a working counter form. The validation schema is in `src/validations/CounterValidation.ts`:
+
+```typescript src/validations/CounterValidation.ts
+import * as z from 'zod';
+
+export const CounterValidation = z.object({
+  increment: z.number().min(1).max(3),
+});
+```
+
+This schema declares a single `increment` field that must be a number between 1 and 3 (inclusive). Zod automatically infers the TypeScript type `{ increment: number }` from this schema.
+
+The form component at `src/components/CounterForm.tsx` uses this schema with React Hook Form:
+
+```typescript src/components/CounterForm.tsx
+'use client';
+
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useTranslations } from 'next-intl';
+import { useForm } from 'react-hook-form';
+import { useRouter } from '@/libs/I18nNavigation';
+import { CounterValidation } from '@/validations/CounterValidation';
+
+export const CounterForm = () => {
+  const t = useTranslations('CounterForm');
+  const form = useForm({
+    resolver: zodResolver(CounterValidation),
+    defaultValues: {
+      increment: 1,
+    },
+  });
+  const router = useRouter();
+
+  const handleIncrement = form.handleSubmit(async (formData) => {
+    const response = await fetch(`/api/counter`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(formData),
+    });
+    await response.json();
+
+    router.refresh();
+  });
+
+  return (
+    <form onSubmit={handleIncrement}>
+      <p>{t('presentation')}</p>
+      <div>
+        <label className="text-sm font-bold text-gray-700" htmlFor="increment">
+          {t('label_increment')}
+          <input
+            id="increment"
+            type="number"
+            className="ml-2 w-32 appearance-none rounded-sm border border-gray-200 px-2 py-1 text-sm/tight text-gray-700 focus:ring-3 focus:ring-blue-300/50 focus:outline-hidden"
+            {...form.register('increment', { valueAsNumber: true })}
+          />
+        </label>
+
+        {form.formState.errors.increment && (
+          <div className="my-2 text-xs text-red-500 italic">{t('error_increment_range')}</div>
+        )}
+      </div>
+
+      <div className="mt-2">
+        <button
+          className="rounded-sm bg-blue-500 px-5 py-1 font-bold text-white hover:bg-blue-600 focus:ring-3 focus:ring-blue-300/50 focus:outline-hidden disabled:pointer-events-none disabled:opacity-50"
+          type="submit"
+          disabled={form.formState.isSubmitting}
+        >
+          {t('button_increment')}
+        </button>
+      </div>
+    </form>
+  );
+};
+```
+
+Key points in this example:
+
+- `zodResolver(CounterValidation)` wires the Zod schema to React Hook Form
+- `defaultValues` sets the initial state of the form fields
+- `form.register('increment', { valueAsNumber: true })` registers the input and coerces its value to a number (HTML inputs return strings by default)
+- `form.formState.errors.increment` is populated automatically when validation fails
+- `form.formState.isSubmitting` disables the submit button while the request is in flight
+
+## Creating a new form
+
+Follow this pattern to add a new form to your application.
+
+### Step 1: Define the Zod schema
+
+Create a file in `src/validations/`. Use `z.object()` to define the shape and attach validation rules with method chaining:
+
+```typescript src/validations/ContactValidation.ts
+import * as z from 'zod';
+
+export const ContactValidation = z.object({
+  name: z.string().min(2, 'Name must be at least 2 characters'),
+  email: z.string().email('Enter a valid email address'),
+  message: z.string().min(10, 'Message must be at least 10 characters'),
+});
+
+// Infer the TypeScript type from the schema
+export type ContactFormData = z.infer<typeof ContactValidation>;
+```
+
+### Step 2: Build the form component
+
+Use `useForm` with `zodResolver` in a `'use client'` component:
+
+```typescript src/components/ContactForm.tsx
+'use client';
+
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
+import { ContactValidation, type ContactFormData } from '@/validations/ContactValidation';
+
+export const ContactForm = () => {
+  const form = useForm<ContactFormData>({
+    resolver: zodResolver(ContactValidation),
+    defaultValues: {
+      name: '',
+      email: '',
+      message: '',
+    },
+  });
+
+  const handleSubmit = form.handleSubmit(async (data: ContactFormData) => {
+    await fetch('/api/contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+  });
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <div>
+        <label htmlFor="name">Name</label>
+        <input id="name" {...form.register('name')} />
+        {form.formState.errors.name && (
+          <span>{form.formState.errors.name.message}</span>
+        )}
+      </div>
+
+      <div>
+        <label htmlFor="email">Email</label>
+        <input id="email" type="email" {...form.register('email')} />
+        {form.formState.errors.email && (
+          <span>{form.formState.errors.email.message}</span>
+        )}
+      </div>
+
+      <div>
+        <label htmlFor="message">Message</label>
+        <textarea id="message" {...form.register('message')} />
+        {form.formState.errors.message && (
+          <span>{form.formState.errors.message.message}</span>
+        )}
+      </div>
+
+      <button type="submit" disabled={form.formState.isSubmitting}>
+        Send
+      </button>
+    </form>
+  );
+};
+```
+
+<Note>
+  Pass the inferred `ContactFormData` type as the generic argument to `useForm<ContactFormData>()`. This makes `form.register` and `form.formState.errors` fully typed — TypeScript will warn you if you reference a field name that doesn't exist in the schema.
+</Note>
+
+### Step 3: Reuse the schema for API validation
+
+Zod schemas work equally well on the server side. Reuse `ContactValidation` in your API route handler to validate the incoming request body:
+
+```typescript src/app/api/contact/route.ts
+import { ContactValidation } from '@/validations/ContactValidation';
+
+export async function POST(request: Request) {
+  const body = await request.json();
+  const parsed = ContactValidation.safeParse(body);
+
+  if (!parsed.success) {
+    return Response.json({ error: parsed.error.flatten() }, { status: 400 });
+  }
+
+  // parsed.data is fully typed as ContactFormData
+  const { name, email, message } = parsed.data;
+  // ...
+}
+```
+
+<Tip>
+  Using the same Zod schema in both the form and the API route ensures that client-side validation rules and server-side validation rules are always in sync. If you tighten a rule in the schema, both sides update automatically.
+</Tip>
+
+## Common Zod field types
+
+| Schema | Example |
+|--------|---------|
+| Required string | `z.string().min(1)` |
+| Email address | `z.string().email()` |
+| Number in range | `z.number().min(1).max(100)` |
+| Optional field | `z.string().optional()` |
+| Enum | `z.enum(['draft', 'published'])` |
+| URL | `z.string().url()` |
+| Positive integer | `z.number().int().positive()` |
+
+<Note>
+  The project's `AGENTS.md` specifies `import type * as z from 'zod'` for type-only imports, but validation schemas use `import * as z from 'zod'` (value import) because `z.object`, `z.string`, etc. are runtime values — not just types.
+</Note>

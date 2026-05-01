@@ -1,0 +1,172 @@
+---
+title: "DrizzleORM database setup with PGlite and PostgreSQL"
+description: "Use DrizzleORM with PGlite for zero-config local development and any PostgreSQL provider for production. Covers schema, migrations, and Drizzle Studio."
+---
+
+Next.js Boilerplate uses [DrizzleORM](https://orm.drizzle.team) as its type-safe ORM with PostgreSQL. For local development, the project automatically creates a PostgreSQL-compatible database using PGlite — no Docker, no external service, no configuration required. For production, you can connect any PostgreSQL provider by setting a single environment variable. The schema, migrations, and database connection are all pre-configured and ready to extend.
+
+## Local vs. production database
+
+<Tabs>
+  <Tab title="Local development (PGlite)">
+    When you run `npm run dev` for the first time, PGlite automatically creates a local database file at `local.db` in the project root. This database is fully PostgreSQL-compatible and persists across restarts.
+
+    No environment variable is needed for local development — the project detects the environment and uses PGlite automatically.
+
+    <Tip>
+      To reset your local database and start fresh, delete the `local.db` folder from the project root and restart the dev server. A new database will be created automatically.
+    </Tip>
+  </Tab>
+  <Tab title="Production (Neon or any PostgreSQL)">
+    For production, set the `DATABASE_URL` environment variable to your PostgreSQL connection string:
+
+    ```bash .env.production
+    DATABASE_URL=postgresql://user:password@host:5432/dbname
+    ```
+
+    The boilerplate works with any PostgreSQL provider. [Neon](https://get.neon.com/BMFYNtx) is a recommended option because it offers a free tier and is tested and compatible with this boilerplate.
+
+    <Note>
+      During production builds (`npm run build`), Drizzle Kit automatically runs pending migrations before Next.js compiles. You do not need to run migrations manually in CI or on your hosting platform.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Database connection
+
+The database connection is managed in `src/libs/DB.ts`. It stores a single instance in the global scope to prevent multiple connections from being created during Next.js hot reloads in development:
+
+```typescript src/libs/DB.ts
+import { createDbConnection } from '@/utils/DBConnection';
+import { Env } from './Env';
+
+declare global {
+  var cachedDrizzle: ReturnType<typeof createDbConnection> | undefined;
+}
+
+// Stores the db connection in the global scope to prevent multiple instances due to hot reloading with Next.js
+const db = globalThis.cachedDrizzle ?? createDbConnection();
+
+// Only store in global during development to prevent hot reload issues
+if (Env.NODE_ENV !== 'production') {
+  globalThis.cachedDrizzle = db;
+}
+
+export { db };
+```
+
+Import `db` anywhere in your server code to run queries:
+
+```typescript
+import { db } from '@/libs/DB';
+```
+
+## Defining your schema
+
+All table definitions live in `src/models/Schema.ts`. The boilerplate ships with a `counterSchema` table as a working example:
+
+```typescript src/models/Schema.ts
+import { integer, pgTable, serial, timestamp } from 'drizzle-orm/pg-core';
+
+export const counterSchema = pgTable('counter', {
+  id: serial('id').primaryKey(),
+  count: integer('count').default(0),
+  updatedAt: timestamp('updated_at', { mode: 'date' })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+  createdAt: timestamp('created_at', { mode: 'date' }).defaultNow().notNull(),
+});
+```
+
+Add your own tables to this file using the same pattern. Drizzle infers TypeScript types from the schema, so you get full type safety in queries without writing separate type definitions.
+
+## Schema change workflow
+
+<Steps>
+  <Step title="Edit the schema file">
+    Open `src/models/Schema.ts` and add or modify your table definitions. For example, to add a `users` table:
+
+    ```typescript src/models/Schema.ts
+    import { pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core';
+
+    export const usersSchema = pgTable('users', {
+      id: serial('id').primaryKey(),
+      email: text('email').notNull().unique(),
+      createdAt: timestamp('created_at', { mode: 'date' }).defaultNow().notNull(),
+    });
+    ```
+  </Step>
+
+  <Step title="Generate a migration">
+    Run the following command to generate a SQL migration file in the `migrations/` directory:
+
+    ```bash
+    npm run db:generate
+    ```
+
+    Drizzle Kit compares your current schema against the previous migration state and generates the diff automatically.
+  </Step>
+
+  <Step title="Apply the migration">
+    Apply the generated migration to your running database:
+
+    ```bash
+    npm run db:migrate
+    ```
+
+    There is no need to restart the Next.js dev server after applying migrations.
+  </Step>
+</Steps>
+
+## Drizzle Studio
+
+Drizzle Studio is a browser-based GUI for exploring and editing your database. Launch it with:
+
+```bash
+npm run db:studio
+```
+
+This opens a local web interface where you can browse tables, run queries, and inspect data.
+
+## Drizzle Kit configuration
+
+The ORM configuration lives in `drizzle.config.ts` at the project root:
+
+```typescript drizzle.config.ts
+import { defineConfig } from 'drizzle-kit';
+
+export default defineConfig({
+  out: './migrations',
+  schema: './src/models/Schema.ts',
+  dialect: 'postgresql',
+  dbCredentials: {
+    url: process.env.DATABASE_URL ?? '',
+  },
+  verbose: true,
+  strict: true,
+});
+```
+
+The `out` directory is where generated migration files are stored. The `strict` flag prevents Drizzle Kit from applying destructive changes without explicit confirmation.
+
+## Environment variable validation
+
+`DATABASE_URL` is validated at startup in `src/libs/Env.ts`:
+
+```typescript src/libs/Env.ts
+export const Env = createEnv({
+  server: {
+    DATABASE_URL: z.string().min(1),
+    // ...
+  },
+  runtimeEnv: {
+    DATABASE_URL: process.env.DATABASE_URL,
+    // ...
+  },
+});
+```
+
+<Warning>
+  Never read `process.env.DATABASE_URL` directly in your application code. Always import `Env` from `@/libs/Env` to access validated environment variables.
+</Warning>

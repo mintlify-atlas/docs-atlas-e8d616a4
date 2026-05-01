@@ -1,0 +1,226 @@
+---
+title: "Testing strategy: Vitest and Playwright in Next.js"
+description: "Run unit tests with Vitest browser mode, integration and E2E tests with Playwright, and upload coverage reports to Codecov via GitHub Actions CI."
+---
+
+The boilerplate ships with a complete, pre-configured testing stack that covers three distinct layers: unit tests for individual functions and components, integration tests that verify flows against a real database and server, and end-to-end tests that drive a browser through full user journeys. Each layer uses a different tool optimised for that scope — Vitest for fast, co-located unit and component tests, and Playwright for anything that needs a running Next.js server.
+
+## Test file conventions
+
+Test file naming determines which runner picks them up and where they live:
+
+| Extension | Type | Location |
+|---|---|---|
+| `*.test.ts` / `*.test.tsx` | Unit & component | Co-located with source in `src/` |
+| `*.spec.ts` | Integration | `tests/integration/` |
+| `*.e2e.ts` | End-to-end | `tests/e2e/` |
+
+This separation keeps unit tests discoverable next to the code they cover, while integration and E2E tests live in a dedicated `tests/` directory where Playwright is configured to look.
+
+<Tabs>
+  <Tab title="Unit tests (Vitest)">
+    ## Unit and component tests
+
+    Unit tests use [Vitest](https://vitest.dev) and live alongside the source files they test. Plain TypeScript tests (`.test.ts`) run in a Node environment. React component tests (`.test.tsx`) and hook tests run in Vitest's browser mode using a headless Chromium instance powered by Playwright, which means your component tests execute in a real browser DOM instead of jsdom.
+
+    ### Running unit tests
+
+    ```bash
+    npm run test
+    ```
+
+    Vitest runs both the `unit` project (Node environment) and the `ui` project (browser mode) in a single `vitest run` command.
+
+    ### Example: utility function test
+
+    Unit tests for pure functions follow a simple `describe` → `it` structure. Here is the test for the `getI18nPath` helper:
+
+    ```typescript src/utils/Helpers.test.ts
+    import { describe, expect, it } from 'vitest';
+    import { routing } from '@/libs/I18nRouting';
+    import { getI18nPath } from './Helpers';
+
+    describe('Helpers', () => {
+      describe('getI18nPath', () => {
+        it('should not change the path for default language', () => {
+          const url = '/random-url';
+          const locale = routing.defaultLocale;
+
+          expect(getI18nPath(url, locale)).toBe(url);
+        });
+
+        it('should prepend the locale to the path for non-default language', () => {
+          const url = '/random-url';
+          const locale = 'fr';
+
+          expect(getI18nPath(url, locale)).toMatch(/^\/fr/);
+        });
+      });
+    });
+    ```
+
+    ### Example: component test with browser mode
+
+    Component tests use `vitest-browser-react` to render components in a real browser context. The `page` API from `vitest/browser` provides element queries:
+
+    ```typescript src/templates/BaseTemplate.test.tsx
+    import { NextIntlClientProvider } from 'next-intl';
+    import { describe, expect, it } from 'vitest';
+    import { render } from 'vitest-browser-react';
+    import { page } from 'vitest/browser';
+    import messages from '@/locales/en.json';
+    import { BaseTemplate } from './BaseTemplate';
+
+    describe('Base template', () => {
+      describe('Render method', () => {
+        it('should have 3 menu items', async () => {
+          await render(
+            <NextIntlClientProvider locale="en" messages={messages}>
+              <BaseTemplate
+                leftNav={
+                  <>
+                    <li>link 1</li>
+                    <li>link 2</li>
+                    <li>link 3</li>
+                  </>
+                }
+              >
+                {null}
+              </BaseTemplate>
+            </NextIntlClientProvider>,
+          );
+
+          const menuItemList = page.getByRole('listitem');
+
+          expect(menuItemList.elements()).toHaveLength(3);
+        });
+      });
+    });
+    ```
+
+    ### Vitest configuration
+
+    The `vitest.config.ts` file defines two test projects: `unit` (Node environment, matches `src/**/*.test.{js,ts}`) and `ui` (browser mode, matches `**/*.test.tsx` and hook tests). Coverage is collected from all files under `src/`, excluding story files:
+
+    ```typescript vitest.config.ts
+    export default defineConfig({
+      plugins: [react()],
+      resolve: { tsconfigPaths: true },
+      test: {
+        coverage: {
+          include: ['src/**/*'],
+          exclude: ['src/**/*.stories.{js,jsx,ts,tsx}'],
+        },
+        projects: [
+          {
+            extends: true,
+            test: {
+              name: 'unit',
+              include: ['src/**/*.test.{js,ts}'],
+              exclude: ['src/hooks/**/*.test.ts'],
+              environment: 'node',
+            },
+          },
+          {
+            extends: true,
+            test: {
+              name: 'ui',
+              include: ['**/*.test.tsx', 'src/hooks/**/*.test.ts'],
+              browser: {
+                enabled: true,
+                headless: true,
+                provider: playwright(),
+                instances: [{ browser: 'chromium' }],
+              },
+            },
+          },
+        ],
+      },
+    });
+    ```
+  </Tab>
+  <Tab title="Integration & E2E (Playwright)">
+    ## Integration and E2E tests
+
+    Integration and E2E tests use [Playwright](https://playwright.dev) and live in the `tests/` directory. Integration tests (`*.spec.ts`) test flows against a real database and server at the API or page level. E2E tests (`*.e2e.ts`) drive a full browser through complete user journeys.
+
+    ### Running tests
+
+    Install Playwright browsers on first use, then run the tests:
+
+    ```bash
+    npx playwright install  # First time only
+    npm run test:e2e
+    ```
+
+    Playwright automatically starts a local Next.js development server (or a production build on CI) before running tests. The server runs on port 3008 to avoid conflicting with the default Next.js port 3000.
+
+    ### Test directory structure
+
+    ```
+    tests/
+    ├── e2e/
+    │   ├── Counter.e2e.ts     # E2E user journey tests
+    │   ├── I18n.e2e.ts        # Internationalisation E2E tests
+    │   ├── Sanity.check.e2e.ts
+    │   └── Visual.e2e.ts      # Visual regression tests (Chromatic)
+    └── integration/
+        └── Counter.spec.ts    # Integration tests
+    ```
+
+    ### Playwright configuration
+
+    The `playwright.config.ts` runs Chromium locally and adds Firefox on CI. Traces are collected on failure, and videos are retained for failing tests in CI:
+
+    ```typescript playwright.config.ts
+    export default defineConfig<ChromaticConfig>({
+      testDir: './tests',
+      testMatch: '*.@(spec|e2e).?(c|m)[jt]s?(x)',
+      timeout: 30 * 1000,
+      forbidOnly: !!process.env.CI,
+      webServer: {
+        command: process.env.CI
+          ? "pglite-server -m 100 --run 'run-s db:migrate start'"
+          : "pglite-server -m 100 --run 'run-s db:migrate dev:next'",
+        url: baseURL,
+        reuseExistingServer: !process.env.CI,
+      },
+      use: {
+        baseURL,
+        trace: process.env.CI ? 'on' : 'retain-on-failure',
+        video: process.env.CI ? 'retain-on-failure' : undefined,
+      },
+    });
+    ```
+  </Tab>
+</Tabs>
+
+## GitHub Actions CI
+
+Tests run automatically on every pull request via GitHub Actions. The CI workflow runs the full Vitest suite and the Playwright test suite in separate jobs. On CI, Playwright uses a production build and runs both Chromium and Firefox.
+
+<Note>
+  The `vitest.config.ts` includes a conditional GitHub Actions reporter (`process.env.CI ? 'github-actions' : {}`), which formats test results as GitHub Actions annotations so failures appear inline in the pull request diff.
+</Note>
+
+## Code coverage with Codecov
+
+Vitest collects coverage using `@vitest/coverage-v8` and the results are uploaded to [Codecov](https://about.codecov.io) in CI. To enable coverage reporting:
+
+<Steps>
+  <Step title="Create a Codecov account">
+    Sign up at [codecov.io](https://about.codecov.io) and connect your GitHub account. Your repository should appear automatically in the dashboard.
+  </Step>
+  <Step title="Copy the repository token">
+    Select your repository in the Codecov dashboard and copy the upload token.
+  </Step>
+  <Step title="Add the token to GitHub Actions secrets">
+    In your GitHub repository, go to **Settings > Secrets and variables > Actions** and create a new secret named `CODECOV_TOKEN`. Paste the token as the value.
+
+    <Warning>
+      Add `CODECOV_TOKEN` as a GitHub Actions secret, not directly in your source code or `.env` files.
+    </Warning>
+  </Step>
+</Steps>
+
+Coverage is reported per-file for all source files under `src/`, giving you visibility into which code paths are exercised by your tests.
